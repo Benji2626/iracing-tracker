@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Excel lock files created while a workbook is open
+~$*.xlsx
+
+# Your real race data stays on your PC (the mock workbook is committed on purpose)
+iRacing Tracker.xlsx
+data/
+
+# Windows
+Thumbs.db
+desktop.ini
