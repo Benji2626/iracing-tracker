@@ -96,28 +96,32 @@ def _prepare(data):
                              reason=l["reason"] or "", note=""))
 
     # records: best valid lap per car + track, in the order you set them
-    records, record_date, combos = {}, {}, {}
+    # Only two highlights: each session's fastest lap, and your current record for each car + track
+    records, record_date, record_lap, combos = {}, {}, {}, {}
+    records_broken = 0
     for s in sessions:
         combos.setdefault((s["car"], s["track"]), s["category"])
         valid = [l for l in laps if l["sid"] == s["id"] and l["valid"] == "Valid"]
         if not valid:
             continue
         best = min(valid, key=lambda l: l["time"])
+        best["note"] = "Fastest lap"
         key = (s["car"], s["track"])
         if records.get(key) is None or best["time"] < records[key]:
-            best["note"] = "★ NEW RECORD" if records.get(key) is not None else "★ First record"
-            records[key], record_date[key] = best["time"], s["day"]
-        else:
-            best["note"] = "Session best"
+            if records.get(key) is not None:
+                records_broken += 1
+            records[key], record_date[key], record_lap[key] = best["time"], s["day"], best
+    for lap in record_lap.values():
+        lap["note"] = "★ Current record"
     for key in combos:
         records.setdefault(key, None)
 
     races = [dict(r, s=smap[r["session_id"]]) for r in data["races"] if r["session_id"] in smap]
-    return sessions, smap, laps, records, record_date, combos, races
+    return sessions, smap, laps, records, record_date, combos, races, records_broken
 
 
 def build(data, path, banner=None):
-    sessions, smap, laps, records, record_date, combos, races = _prepare(data)
+    sessions, smap, laps, records, record_date, combos, races, records_broken = _prepare(data)
     names = _Names()
     wb = Workbook()
     wb.calculation.fullCalcOnLoad = True
@@ -305,7 +309,7 @@ def build(data, path, banner=None):
 
     # ---------------------------------------------------------------- Laps
     ws = wb.create_sheet(names("Laps"))
-    title(ws, "Every Lap", "Purple = new all-time record for that car + track   |   Green = best lap of the session   |   "
+    title(ws, "Every Lap", "Purple = your current record for that car + track   |   Green = fastest lap of the session   |   "
           "Gray = invalid lap (kept, never counts as a record)   |   Gap column: green = close to your best, red = far off")
     cols = ["Session #", "Date", "Category", "Session Type", "Car", "Track", "Lap", "Lap Time",
             "Sector 1", "Sector 2", "Sector 3", "Valid?", "Why Invalid", "Gap to Your Best (s)", "Note"]
@@ -316,11 +320,13 @@ def build(data, path, banner=None):
         best = nonzero(f'_xlfn.MINIFS($H${FIRST}:$H${LAST},$E${FIRST}:$E${LAST},E{r},$F${FIRST}:$F${LAST},F{r},'
                        f'$L${FIRST}:$L${LAST},"Valid")')
         vals = [l["num"], l["date"], l["cat"], l["typ"], l["car"], l["trk"], l["lap"], l["time"] / 86400,
-                *l["s"], l["valid"], l["reason"], f'=IFERROR((H{r}-{best})*86400,"")', l["note"]]
+                *l["s"], l["valid"], l["reason"],
+                f'=IFERROR(IF(ROUND((H{r}-{best})*86400,3)=0,"",(H{r}-{best})*86400),"")',  # blank on the record lap
+                l["note"]]
         fmts = [None, "mmm d, yyyy", None, None, None, None, None, LAPTIME, "0.000", "0.000", "0.000", None, None,
                 GAP, None]
         write_row(ws, r, vals, fmts, left_cols=(4, 5, 6))
-        rowfill = PURPLE if "record" in l["note"].lower() else GREEN if l["note"] == "Session best" else None
+        rowfill = PURPLE if l["note"] == "★ Current record" else GREEN if l["note"] == "Fastest lap" else None
         for ci in range(1, len(cols) + 1):
             c = ws.cell(row=r, column=ci)
             if rowfill:
@@ -471,7 +477,7 @@ def build(data, path, banner=None):
                f'+_xlfn.MINIFS({L("K")},{m}))/86400)',
                f'=COUNTIFS({L("E")},$B{r},{L("F")},$C{r})',
                f'={nonzero(f"_xlfn.MINIFS({L(chr(72))},{m},{L(chr(66))},_xlfn.MINIFS({L(chr(66))},{L(chr(69))},$B{r},{L(chr(70))},$C{r}))")}',
-               f'=IF(OR(H{r}="",D{r}=""),"",(H{r}-D{r})*86400)']
+               f'=IF(OR(H{r}="",D{r}=""),"",IF(ROUND((H{r}-D{r})*86400,3)=0,"",(H{r}-D{r})*86400))']
         fmts = [None, None, None, LAPTIME, "mmm d, yyyy", LAPTIME, "0", LAPTIME, '+0.000;-0.000;0.000']
         write_row(ws, r, row, fmts, left_cols=(2, 3))
         color_category(ws.cell(row=r, column=1))
@@ -514,7 +520,7 @@ def build(data, path, banner=None):
     tile_band(ws, row, "PRACTICE", *TRACK_COLOR, [
         ("Laps Logged", f"=COUNT({L('G')})", "0"),
         ("Valid Laps", f'=IFERROR(COUNTIF({L("L")},"Valid")/COUNT({L("G")}),"—")', "0%"),
-        ("Records Set", f'=COUNTIF({L("O")},"★*")', "0"),
+        ("Records Broken", records_broken, "0"),
         ("Sessions", f"=COUNT({SC('A')})", "0"),
         ("Test Drive / Time Attack", f'=COUNTIF({SC("D")},"Test Drive")+COUNTIF({SC("D")},"Time Attack")', "0"),
         ("Car + Track Combos", f"=COUNTA(Records!$B${FIRST}:$B${REC_LAST})", "0"),
@@ -548,7 +554,7 @@ def build(data, path, banner=None):
             ("Laps Driven", f"=COUNTIFS({m})", "0"),
             ("Valid Laps", f'=IFERROR(COUNTIFS({mv})/COUNTIFS({m}),"—")', "0%"),
             ("Sessions", f'=COUNTIFS({SC("E")},"{car}",{SC("F")},"{trk}")', "0"),
-            ("Improvement (s)", f"=Records!I{rr}", '+0.000;-0.000;0.000'),
+            ("Improvement (s)", f'=IF(Records!I{rr}="","—",Records!I{rr})', '+0.000;-0.000;0.000'),
         ])
         st = top + 4
         section(ws, st, "Sessions", dark)
@@ -633,9 +639,9 @@ def build(data, path, banner=None):
                 c.font, c.border, c.alignment = f(size=10), BOX, Alignment(horizontal="center")
                 if fmt_:
                     c.number_format = fmt_
-                if "record" in l["note"].lower():
+                if l["note"] == "★ Current record":
                     c.fill, c.font = PURPLE, f(size=10, bold=True)
-                elif l["note"] == "Session best":
+                elif l["note"] == "Fastest lap":
                     c.fill, c.font = GREEN, f(size=10, bold=True)
                 elif (r - lt) % 2:
                     c.fill = BAND
