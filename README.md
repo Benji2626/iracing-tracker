@@ -61,7 +61,8 @@ don't share it. Turn individual message types on or off in `tracker/config.py`.
 | Track - *name* | One page per track, with a section for each car you've driven there |
 | Series - *name* | One page per official series |
 
-`iRacing Tracker (MOCK).xlsx` shows the layout with made-up data. Rebuild it with `py -m tracker --demo`.
+To see the layout with made-up data, run `py -m tracker --demo`. It writes `iRacing Tracker (MOCK).xlsx`, which
+you can delete afterwards.
 
 ## Settings
 

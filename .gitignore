@@ -20,3 +20,6 @@ desktop.ini
 
 # Your Discord webhook link is private
 discord_webhook.txt
+
+# Example workbook from py -m tracker --demo
+iRacing Tracker (MOCK).xlsx
