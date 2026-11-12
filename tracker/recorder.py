@@ -1,0 +1,320 @@
+"""Turns iRacing's live data into sessions, laps and races in the database.
+
+`Recorder.tick()` is called ~60 times a second with a snapshot of the live telemetry (`t`) and the latest
+session info (`info`, the parsed YAML iRacing publishes). Keeping it free of the SDK makes it easy to test.
+"""
+from datetime import datetime
+
+from . import config, db
+from .ratings import estimate_irating_change, parse_license, strength_of_field
+
+# Telemetry values read every tick
+TELEMETRY = ["SessionTime", "SessionNum", "SessionState", "IsOnTrack", "IsReplayPlaying", "LapDistPct",
+             "LapLastLapTime", "PlayerTrackSurface", "OnPitRoad", "PlayerCarMyIncidentCount"]
+# Session-info sections read whenever iRacing updates them
+SESSION_INFO = ["WeekendInfo", "SessionInfo", "DriverInfo", "QualifyResultsInfo"]
+
+OFF_TRACK = 0          # PlayerTrackSurface values
+NOT_IN_WORLD = -1
+RACING, CHECKERED = 4, 5   # SessionState values
+SECTOR_BOUNDS = (1 / 3, 2 / 3)
+OFFICIAL_TIME_WAIT = 2.5  # seconds to wait for iRacing's own lap time after crossing the line
+
+
+def fmt_time(sec):
+    if sec is None:
+        return "-"
+    m, s = divmod(sec, 60)
+    return f"{int(m)}:{s:06.3f}"
+
+
+def categorize(weekend_category, car):
+    cat = str(weekend_category or "").lower().replace("_", " ")
+    name = (car or "").lower()
+    if "dirt" in cat:
+        return "Dirt Road" if "road" in cat else "Dirt Oval"
+    if "oval" in cat:
+        return "Oval"
+    if "formula" in cat:
+        return "Formula"
+    if any(w in name for w in config.FORMULA_CAR_WORDS):
+        return "Formula"
+    return "Sports Car"
+
+
+def session_label(raw_type, event_type, official):
+    r, e = (raw_type or "").lower(), (event_type or "").lower()
+    if "test" in r or "test" in e:
+        return "Test Drive"
+    if ("time" in r and ("trial" in r or "attack" in r)) or "time trial" in e or "time attack" in e:
+        return "Time Attack"
+    if "qual" in r:
+        base = "Qualify"
+    elif any(w in r for w in ("race", "heat", "feature")):
+        base = "Race"
+    elif "warm" in r:
+        base = "Warmup"
+    elif "practice" in r:
+        base = "Practice"
+    else:
+        base = (raw_type or "Session").title()
+    return f"Official {base}" if official else base
+
+
+class Recorder:
+    def __init__(self, conn, log=print, now=datetime.now):
+        self.conn = conn
+        self.log = log
+        self.now = now
+        self.key = None
+        self.session = None      # dict describing the current session
+        self._reset_lap()
+        self.last_pct = None
+        self.last_time = None
+
+    # ------------------------------------------------------------------ public
+    def tick(self, t, info, info_changed=False):
+        """Process one telemetry snapshot. Returns True if anything was saved."""
+        if not t or not info or t.get("IsReplayPlaying"):
+            return False
+        try:
+            me = self._me(info)
+        except (KeyError, TypeError, StopIteration):
+            return False
+        saved = False
+        key = self._session_key(t, info, me)
+        if key != self.key:
+            self.close()
+            self._open(key, t, info, me)
+            saved = True
+            info_changed = True
+        state = t.get("SessionState")
+        if self.session.get("is_race") and (info_changed or state != self.session.get("state")):
+            saved |= self._update_race(t, info)
+        self.session["state"] = state
+        saved |= self._track_lap(t)
+        return saved
+
+    def close(self):
+        """Finish the current session (iRacing closed, or a new session started)."""
+        if self.pending:
+            self._finish_lap(self.pending, None)
+        if self.session:
+            n = self.conn.execute("SELECT COUNT(*) FROM laps WHERE session_id = ?", (self.session["id"],)).fetchone()[0]
+            best = db.session_best_lap(self.conn, self.session["id"])
+            self.log(f"Session ended: {n} laps, best {fmt_time(best)}")
+        self.key = None
+        self.session = None
+        self._reset_lap()
+        self.last_pct = None
+
+    # ------------------------------------------------------------------ session
+    @staticmethod
+    def _me(info):
+        di = info["DriverInfo"]
+        idx = di["DriverCarIdx"]
+        return next(d for d in di["Drivers"] if d["CarIdx"] == idx)
+
+    @staticmethod
+    def _track_names(wi):
+        name, cfg = wi.get("TrackDisplayName", "Unknown track"), (wi.get("TrackConfigName") or "").strip()
+        short = wi.get("TrackDisplayShortName") or name
+        return (f"{name} - {cfg}" if cfg else name), (f"{short} {cfg}" if cfg else short)
+
+    def _session_key(self, t, info, me):
+        wi = info["WeekendInfo"]
+        return (wi.get("SessionID"), wi.get("SubSessionID"), t.get("SessionNum"), me.get("CarScreenName"),
+                wi.get("TrackID"), wi.get("TrackConfigName"))
+
+    def _current_session_info(self, t, info):
+        for s in (info.get("SessionInfo") or {}).get("Sessions") or []:
+            if s.get("SessionNum") == t.get("SessionNum"):
+                return s
+        return {}
+
+    def _open(self, key, t, info, me):
+        wi = info["WeekendInfo"]
+        cur = self._current_session_info(t, info)
+        official = str(wi.get("Official", 0)) == "1"
+        typ = session_label(cur.get("SessionType"), wi.get("EventType"), official)
+        car = me.get("CarScreenName") or "Unknown car"
+        track, track_short = self._track_names(wi)
+        category = categorize(wi.get("Category"), car)
+        lic, sr = parse_license(me.get("LicString"))
+        ir = me.get("IRating") or None
+        series_id = wi.get("SeriesID") or None
+        series = config.SERIES_NAMES.get(series_id) or wi.get("SeriesName") or (
+            f"{me.get('CarScreenNameShort') or car} series #{series_id}" if series_id else None)
+
+        if ir:
+            fixed = db.confirm_latest_estimate(self.conn, category, ir, lic, sr)
+            if fixed:
+                self.log(f"Real iRating from your last {category} race is in: {fixed[2]} (estimate was {fixed[1]})")
+
+        sid = db.start_session(self.conn, category=category, session_type=typ, car=car,
+                               car_short=me.get("CarScreenNameShort"), track=track, track_short=track_short,
+                               series=series, series_id=series_id, subsession_id=wi.get("SubSessionID"),
+                               ir_start=ir, lic_start=lic, sr_start=sr, started_at=self.now())
+        self.key = key
+        self.session = dict(id=sid, type=typ, car=car, track=track, category=category, ir=ir, lic=lic, sr=sr,
+                            series=series, is_race=(typ == "Official Race"), lap_no=0, result_logged=False,
+                            record=db.best_valid_lap(self.conn, car, track, exclude_session=sid), best=None)
+        rating = f" | {lic} {sr:.2f}, iRating {ir}" if lic and sr is not None and ir else ""
+        self.log(f"Session started: {typ} | {car} @ {track} [{category}]{rating}")
+        if self.session["is_race"]:
+            db.upsert_race(self.conn, sid, series=series, ir_before=ir, lic=lic, sr_before=sr, ir_status="Estimated")
+            if series_id and series_id not in config.SERIES_NAMES:
+                self.log(f"  Series number {series_id}: add its name to SERIES_NAMES in tracker/config.py")
+        self._reset_lap()
+        self.last_pct = None
+
+    # ------------------------------------------------------------------ races
+    def _update_race(self, t, info):
+        """Fill in grid, field, results and fastest lap for an official race."""
+        di = info["DriverInfo"]
+        me = self._me(info)
+        my_idx = me["CarIdx"]
+        my_class = me.get("CarClassID")
+        field = [d for d in di["Drivers"] if not d.get("CarIsPaceCar") and not d.get("IsSpectator")
+                 and d.get("CarClassID") == my_class and d.get("UserID", 0) != -1]
+        by_idx = {d["CarIdx"]: d for d in field}
+        fields = dict(sof=strength_of_field([d.get("IRating") for d in field]), field_size=len(field))
+
+        # qualifying position (QualifyResultsInfo positions are 0-based)
+        for q in ((info.get("QualifyResultsInfo") or {}).get("Results") or []):
+            if q.get("CarIdx") == my_idx:
+                fields["qualified"] = q.get("ClassPosition", q.get("Position", 0)) + 1
+                break
+
+        cur = self._current_session_info(t, info)
+        results = [r for r in (cur.get("ResultsPositions") or []) if r.get("CarIdx") in by_idx]
+        if results and t.get("SessionState", 0) >= CHECKERED:
+            results.sort(key=lambda r: r.get("Position", 999))
+            order = {r["CarIdx"]: i + 1 for i, r in enumerate(results)}  # finishing order within your class
+            mine = next((r for r in results if r["CarIdx"] == my_idx), None)
+            if mine:
+                fields["finished"] = order[my_idx]
+                fields["incidents"] = mine.get("Incidents")
+                starters = [d for d in field if d["CarIdx"] in order]
+                ratings = [d.get("IRating") or 1350 for d in starters]
+                positions = [order[d["CarIdx"]] for d in starters]
+                me_i = next(i for i, d in enumerate(starters) if d["CarIdx"] == my_idx)
+                if self.session["ir"]:
+                    fields["ir_after"] = self.session["ir"] + estimate_irating_change(ratings, positions, me_i)
+                timed = [r for r in results if (r.get("FastestTime") or 0) > 0]
+                if timed:
+                    fast = min(timed, key=lambda r: r["FastestTime"])
+                    who = by_idx.get(fast["CarIdx"], {})
+                    flic, fsr = parse_license(who.get("LicString"))
+                    fields.update(fastest_time=fast["FastestTime"], fastest_by=who.get("UserName"),
+                                  fastest_lic=flic, fastest_sr=fsr, fastest_ir=who.get("IRating"),
+                                  fastest_is_me=1 if fast["CarIdx"] == my_idx else 0)
+                if not self.session["result_logged"]:
+                    self.session["result_logged"] = True
+                    grid = fields.get("qualified")
+                    change = (fields.get("ir_after") or 0) - (self.session["ir"] or 0)
+                    self.log(f"Race finished P{fields['finished']}" + (f" (started P{grid})" if grid else "") +
+                             f" | SoF {fields['sof']} | estimated iRating {change:+d}")
+        db.upsert_race(self.conn, self.session["id"], **fields)
+        return True
+
+    # ------------------------------------------------------------------ laps
+    def _reset_lap(self):
+        self.lap_start = None     # session time the current lap started (None = not on a timed lap)
+        self.splits = {}
+        self.flags = set()
+        self.inc_start = None
+        self.pending = None       # finished lap waiting for iRacing's official time
+
+    def _track_lap(self, t):
+        saved = False
+        now = t.get("SessionTime") or 0.0
+        if self.pending and (self._official_time_ready(t) or now - self.pending["end"] > OFFICIAL_TIME_WAIT):
+            saved |= self._finish_lap(self.pending, t)
+            self.pending = None
+
+        pct = t.get("LapDistPct")
+        if not t.get("IsOnTrack") or pct is None or pct < 0 or t.get("PlayerTrackSurface") == NOT_IN_WORLD:
+            self.lap_start = None     # left the car, reset or towed: this lap can't be timed
+            self.last_pct = None
+            return saved
+
+        if t.get("PlayerTrackSurface") == OFF_TRACK:
+            self.flags.add("off")
+        if t.get("OnPitRoad"):
+            self.flags.add("pit")
+
+        if self.last_pct is not None:
+            d = pct - self.last_pct
+            if d < -0.5:                                   # crossed the start/finish line
+                frac = (1 - self.last_pct) / ((1 - self.last_pct) + pct)
+                cross = self.last_time + frac * (now - self.last_time)
+                if self.lap_start is not None:
+                    self.pending = dict(start=self.lap_start, end=cross, splits=dict(self.splits),
+                                        flags=set(self.flags), inc_start=self.inc_start,
+                                        official_before=t.get("LapLastLapTime"))
+                # in a race, laps only count once the green flag is out (not pace/parade laps)
+                racing = not self.session["is_race"] or (t.get("SessionState") or 0) >= RACING
+                self.lap_start = cross if racing else None
+                self.splits, self.flags = {}, set()
+                self.inc_start = t.get("PlayerCarMyIncidentCount")
+                if t.get("OnPitRoad"):
+                    self.flags.add("pit")
+            elif 0 < d < 0.5:
+                for k, b in enumerate(SECTOR_BOUNDS, start=1):
+                    if self.last_pct < b <= pct and self.lap_start is not None:
+                        self.splits[k] = self.last_time + (b - self.last_pct) / d * (now - self.last_time)
+            elif d >= 0.5:                                 # jumped forward (reset to pits, tow): untimed
+                self.lap_start = None
+        self.last_pct, self.last_time = pct, now
+        return saved
+
+    def _official_time_ready(self, t):
+        v = t.get("LapLastLapTime")
+        return v is not None and v > 0 and v != self.pending["official_before"]
+
+    def _finish_lap(self, p, t):
+        measured = p["end"] - p["start"]
+        official = t.get("LapLastLapTime") if t else None
+        lap_time = official if (official and official > 0 and official != p["official_before"]
+                                and abs(official - measured) < 1.0) else measured
+        if lap_time <= 0:
+            return False
+        s1 = s2 = s3 = None
+        if 1 in p["splits"] and 2 in p["splits"]:
+            a, b = p["splits"][1] - p["start"], p["splits"][2] - p["splits"][1]
+            c = lap_time - a - b
+            if min(a, b, c) > 0:
+                s1, s2, s3 = round(a, 3), round(b, 3), round(c, 3)
+
+        inc = 0
+        if t is not None and p["inc_start"] is not None and t.get("PlayerCarMyIncidentCount") is not None:
+            inc = t["PlayerCarMyIncidentCount"] - p["inc_start"]
+        reason = None
+        if "pit" in p["flags"]:
+            reason = "Pit lane"
+        elif inc >= 4:
+            reason = "Contact"
+        elif inc >= 2:
+            reason = "Loss of control"
+        elif "off" in p["flags"] or inc >= 1:
+            reason = "Off track"
+        valid = reason is None
+
+        s = self.session
+        s["lap_no"] += 1
+        db.add_lap(self.conn, s["id"], s["lap_no"], round(lap_time, 3), s1, s2, s3, valid, reason)
+
+        note = ""
+        if valid:
+            if s["record"] is None or lap_time < s["record"]:
+                note = "  *** NEW RECORD ***" if s["record"] is not None else "  * first record for this car + track"
+                s["record"] = lap_time
+            elif s["best"] is None or lap_time < s["best"]:
+                note = "  + session best"
+            if s["best"] is None or lap_time < s["best"]:
+                s["best"] = lap_time
+        sectors = f"  S1 {s1:.3f}  S2 {s2:.3f}  S3 {s3:.3f}" if s1 is not None else ""
+        status = "valid" if valid else f"INVALID ({reason})"
+        self.log(f"Lap {s['lap_no']:>3}  {fmt_time(lap_time)}{sectors}  {status}{note}")
+        return True
