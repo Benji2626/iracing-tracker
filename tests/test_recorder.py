@@ -80,7 +80,11 @@ class RecorderTests(unittest.TestCase):
         def now():
             self.clock[0] += timedelta(minutes=1)
             return self.clock[0]
-        self.rec = Recorder(self.conn, self.logs.append, now=now)
+        self.events = []
+        self.rec = Recorder(self.conn, self.logs.append, now=now, events=lambda k, d: self.events.append((k, d)))
+
+    def tearDown(self):
+        self.conn.close()
 
     def laps(self):
         return [dict(r) for r in self.conn.execute("SELECT * FROM laps ORDER BY id")]
@@ -107,6 +111,13 @@ class RecorderTests(unittest.TestCase):
                          ("Test Drive", "Formula", 1250, "R", 2.62))
         self.assertTrue(any("first record" in m for m in self.logs))
         self.assertTrue(any("NEW RECORD" in m for m in self.logs))
+
+        self.rec.close()   # leaving the session sends the summary
+        kind, summary = self.events[-1]
+        self.assertEqual(kind, "session")
+        self.assertEqual((summary["laps"], summary["valid"], summary["record_before"]), (3, 2, None))
+        self.assertAlmostEqual(summary["best"], 59.5, delta=0.02)
+        self.assertIn(summary["focus"][0], (1, 2, 3))
 
     def test_official_race_results_estimate_and_correction(self):
         drivers = [driver(0, "Me", 1250, "R 2.62"), driver(1, "D. Ferreira", 1588, "D 3.31"),
@@ -145,13 +156,20 @@ class RecorderTests(unittest.TestCase):
         self.assertAlmostEqual(race["fastest_time"], 87.104)
         self.assertTrue(any("Race finished P2 (started P3)" in m for m in self.logs))
 
-        # next session: iRacing now reports the real rating, which replaces the estimate
+        # leaving the race sends the result
         self.rec.close()
+        kind, result = self.events[-1]
+        self.assertEqual(kind, "race")
+        self.assertEqual((result["finished"], result["qualified"], result["fastest_by"]), (2, 3, "D. Ferreira"))
+
+        # next session: iRacing now reports the real rating, which replaces the estimate
         new_info = make_info(official=False, session_type="Offline Testing", event_type="Test",
                              drivers=[driver(0, "Me", 1281, "R 2.74")])
         Sim(self.rec, new_info, pct=0.5).drive(1.0, 88.0)
         race = dict(self.conn.execute("SELECT * FROM races").fetchone())
         self.assertEqual((race["ir_after"], race["sr_after"], race["ir_status"]), (1281, 2.74, "Actual"))
+        kind, rating = self.events[-1]
+        self.assertEqual((kind, rating["ir"], rating["ir_before"], rating["estimate"]), ("rating", 1281, 1250, expected_ir))
 
     def test_leaving_the_car_discards_the_partial_lap(self):
         info = make_info(official=False, session_type="Offline Testing", event_type="Test",

@@ -62,10 +62,11 @@ def session_label(raw_type, event_type, official):
 
 
 class Recorder:
-    def __init__(self, conn, log=print, now=datetime.now):
+    def __init__(self, conn, log=print, now=datetime.now, events=None):
         self.conn = conn
         self.log = log
         self.now = now
+        self.events = events or (lambda kind, data: None)   # e.g. sends results to Discord
         self.key = None
         self.session = None      # dict describing the current session
         self._reset_lap()
@@ -100,13 +101,26 @@ class Recorder:
         if self.pending:
             self._finish_lap(self.pending, None)
         if self.session:
-            n = self.conn.execute("SELECT COUNT(*) FROM laps WHERE session_id = ?", (self.session["id"],)).fetchone()[0]
-            best = db.session_best_lap(self.conn, self.session["id"])
-            self.log(f"Session ended: {n} laps, best {fmt_time(best)}")
+            s = self.session
+            summary = db.session_summary(self.conn, s["id"])
+            self.log(f"Session ended: {summary['laps']} laps, best {fmt_time(summary['best'])}")
+            race = self.conn.execute("SELECT * FROM races WHERE session_id = ?", (s["id"],)).fetchone()
+            base = dict(category=s["category"], type=s["type"], car=s["car"], car_short=s.get("car_short"),
+                        track=s["track"])
+            if race is not None and race["finished"] is not None:
+                self._emit("race", dict(base, **dict(race), my_best=summary["best"]))
+            elif summary["laps"] >= config.NOTIFY_MIN_LAPS:
+                self._emit("session", dict(base, **summary, record_before=s["record_before"]))
         self.key = None
         self.session = None
         self._reset_lap()
         self.last_pct = None
+
+    def _emit(self, kind, data):
+        try:
+            self.events(kind, data)
+        except Exception as e:  # a notification problem must never stop recording
+            self.log(f"Couldn't send {kind} notification ({e})")
 
     # ------------------------------------------------------------------ session
     @staticmethod
@@ -149,16 +163,19 @@ class Recorder:
         if ir:
             fixed = db.confirm_latest_estimate(self.conn, category, ir, lic, sr)
             if fixed:
-                self.log(f"Real iRating from your last {category} race is in: {fixed[2]} (estimate was {fixed[1]})")
+                self.log(f"Real iRating from your last {category} race is in: {fixed['ir']} "
+                         f"(estimate was {fixed['estimate']})")
+                self._emit("rating", fixed)
 
         sid = db.start_session(self.conn, category=category, session_type=typ, car=car,
                                car_short=me.get("CarScreenNameShort"), track=track, track_short=track_short,
                                series=series, series_id=series_id, subsession_id=wi.get("SubSessionID"),
                                ir_start=ir, lic_start=lic, sr_start=sr, started_at=self.now())
         self.key = key
-        self.session = dict(id=sid, type=typ, car=car, track=track, category=category, ir=ir, lic=lic, sr=sr,
-                            series=series, is_race=(typ == "Official Race"), lap_no=0, result_logged=False,
-                            record=db.best_valid_lap(self.conn, car, track, exclude_session=sid), best=None)
+        record = db.best_valid_lap(self.conn, car, track, exclude_session=sid)
+        self.session = dict(id=sid, type=typ, car=car, car_short=me.get("CarScreenNameShort"), track=track,
+                            category=category, ir=ir, lic=lic, sr=sr, series=series, is_race=(typ == "Official Race"),
+                            lap_no=0, result_logged=False, record=record, record_before=record, best=None)
         rating = f" | {lic} {sr:.2f}, iRating {ir}" if lic and sr is not None and ir else ""
         self.log(f"Session started: {typ} | {car} @ {track} [{category}]{rating}")
         if self.session["is_race"]:

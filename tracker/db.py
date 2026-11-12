@@ -111,10 +111,11 @@ def session_best_lap(conn, session_id):
 def confirm_latest_estimate(conn, category, ir, lic, sr):
     """Your real rating has arrived: replace the estimate on your most recent race in this category.
 
-    Returns (race session_id, estimated iRating, real iRating), or None if there was nothing to fix.
+    Returns a dict describing the update, or None if there was nothing to fix.
     """
     row = conn.execute(
-        "SELECT r.session_id, r.ir_after, r.ir_before, r.sr_before FROM races r JOIN sessions s ON s.id = r.session_id"
+        "SELECT r.session_id, r.ir_after, r.ir_before, r.sr_before, r.series, s.car, s.track"
+        " FROM races r JOIN sessions s ON s.id = r.session_id"
         " WHERE s.category = ? AND r.ir_status = 'Estimated' AND r.finished IS NOT NULL"
         " ORDER BY s.started_at DESC LIMIT 1", (category,)).fetchone()
     if row is None:
@@ -124,7 +125,26 @@ def confirm_latest_estimate(conn, category, ir, lic, sr):
     conn.execute("UPDATE races SET ir_after = ?, sr_after = ?, ir_status = 'Actual' WHERE session_id = ?",
                  (ir, sr, row["session_id"]))
     conn.commit()
-    return row["session_id"], row["ir_after"], ir
+    return dict(session_id=row["session_id"], estimate=row["ir_after"], ir=ir, ir_before=row["ir_before"],
+                sr=sr, sr_before=row["sr_before"], lic=lic, category=category, series=row["series"],
+                car=row["car"], track=row["track"])
+
+
+def session_summary(conn, session_id):
+    """Lap counts, best lap, theoretical best and the sector to work on, for one session."""
+    laps = [dict(r) for r in conn.execute("SELECT * FROM laps WHERE session_id = ?", (session_id,))]
+    valid = [l for l in laps if l["valid"]]
+    out = dict(laps=len(laps), valid=len(valid), best=min((l["time"] for l in valid), default=None),
+               theoretical=None, focus=None)
+    timed = [l for l in valid if l["s1"] is not None]
+    if timed:
+        mins = [min(l[k] for l in timed) for k in ("s1", "s2", "s3")]
+        out["theoretical"] = round(sum(mins), 3)
+        losses = [sum(l[k] for l in timed) / len(timed) - m for k, m in zip(("s1", "s2", "s3"), mins)]
+        worst = max(range(3), key=lambda i: losses[i])
+        if len(timed) >= 2:
+            out["focus"] = (worst + 1, round(losses[worst], 3))
+    return out
 
 
 def load_all(conn):

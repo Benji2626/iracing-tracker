@@ -75,7 +75,11 @@ def run():
     log(f"Excel file: {config.WORKBOOK_PATH}")
     conn = db.connect(config.DB_PATH)
     writer = WorkbookWriter(config.DB_PATH, config.WORKBOOK_PATH)
-    rec = Recorder(conn, log)
+    from .notify import DiscordNotifier
+    notifier = DiscordNotifier(log)
+    log("Discord: results will be sent to your channel." if notifier.enabled else
+        "Discord: off (paste a webhook link into discord_webhook.txt to get results on your phone).")
+    rec = Recorder(conn, log, events=notifier.handle)
     ir = irsdk.IRSDK()
     connected = False
     last_update = None
@@ -122,7 +126,24 @@ def run():
         rec.close()
         log("Stopping: saving the Excel file...")
         writer.write()
+        notifier.flush()
         conn.close()
+
+
+def test_discord():
+    from .notify import DiscordNotifier, race_message
+    notifier = DiscordNotifier(log)
+    if not notifier.enabled:
+        print(f"No webhook link found in {config.DISCORD_WEBHOOK_FILE.name}. Paste the link from Discord on its own "
+              "line, save the file, and try again.")
+        return
+    notifier.send({"title": "✅ iRacing Tracker is connected", "color": 0x16A34A,
+                   "description": "Your results will show up here. Below is what a race result looks like."}, wait=True)
+    notifier.send(race_message(dict(
+        series="Example: Rookie Formula Vee", car="Formula Vee", track="Summit Point Raceway - Main",
+        category="Formula", finished=7, qualified=11, field_size=18, incidents=2, sof=1214, ir_before=1250,
+        ir_after=1281, lic="R", sr_before=2.62, my_best=87.877, fastest_time=87.104, fastest_by="D. Ferreira",
+        fastest_lic="D", fastest_sr=3.31, fastest_ir=1588)), wait=True)
 
 
 def rebuild(demo=False):

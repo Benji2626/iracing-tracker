@@ -15,6 +15,28 @@ Excel workbook built for getting faster.
 
 `Rebuild Excel.bat` rebuilds the workbook from your saved data at any time.
 
+## Results on your phone (Discord)
+
+The tracker can post your results to a channel in your own Discord server, and the Discord app on your phone shows
+them as notifications:
+
+- **Race results:** finish, places gained, incidents, SoF, estimated iRating, and the fastest lap (who set it, their
+  license, SR and iRating, and your gap).
+- **Session summaries:** laps, valid %, best lap (with **new records** highlighted), theoretical best, and the
+  sector to work on.
+- **Real iRating updates:** when the real numbers replace the estimate.
+
+Setup (once):
+
+1. In Discord, click **+** (Add a Server) → **Create My Own** → **For me and my friends**, and name it, e.g. "iRacing".
+2. Hover over the **#general** channel → click the gear (**Edit Channel**) → **Integrations** → **Webhooks** →
+   **New Webhook** → **Copy Webhook URL**.
+3. Open `discord_webhook.txt` in this folder, paste the link on the empty line, and save.
+4. Double-click **`Test Discord.bat`**. A test message and a sample race result should appear in the channel.
+
+The link stays on your PC (it's never uploaded to GitHub). Anyone who has the link can post to that channel, so
+don't share it. Turn individual message types on or off in `tracker/config.py`.
+
 ## What it records
 
 - **Every lap** in test drives, time attack, practice, qualifying and races: lap time, three sector times

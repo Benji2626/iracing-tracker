@@ -17,3 +17,6 @@ desktop.ini
 
 # Temporary file written while the workbook is rebuilt
 *.tmp.xlsx
+
+# Your Discord webhook link is private
+discord_webhook.txt

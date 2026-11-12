@@ -22,6 +22,14 @@ FORMULA_CAR_WORDS = [
     "lotus 49", "lotus 79", "williams fw", "fw31", "f1", "pm-18", "ir-01", "ir01",
 ]
 
+# ---- Results on your phone (Discord) ----
+# Paste your Discord channel's webhook link into this file (see README). Leave it empty to turn Discord off.
+DISCORD_WEBHOOK_FILE = ROOT / "discord_webhook.txt"
+NOTIFY_RACE_RESULTS = True       # after each official race
+NOTIFY_SESSION_SUMMARIES = True  # after test drives, time attack, practice and qualifying (includes new records)
+NOTIFY_RATING_UPDATES = True     # when your real iRating / SR replaces the estimate
+NOTIFY_MIN_LAPS = 3              # don't send summaries for sessions shorter than this
+
 # iRacing's live data has a series number but not always its name. Add names here as you race:
 #   SERIES_NAMES = {231: "Toyota GR86 Cup", 74: "Rookie Formula Vee"}
 # The number is shown in the tracker window when a race starts.
