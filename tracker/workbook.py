@@ -15,7 +15,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 FONT = "Arial"
 NAVY = "0B1F3A"
-SHEET_COLOR = {"Dashboard": NAVY, "Laps": "0F766E", "Sessions": "4338CA", "Races": "B91C1C", "Records": "7E22CE"}
+SHEET_COLOR = {"Dashboard": NAVY, "Laps": "0F766E", "All Laps": "0F766E", "Sessions": "4338CA", "Races": "B91C1C", "Records": "7E22CE"}
 CAT = {  # category: (header color, light fill, text color)
     "Sports Car": ("1D4ED8", "DBEAFE", "1E3A8A"),
     "Formula": ("DC2626", "FEE2E2", "991B1B"),
@@ -130,7 +130,7 @@ def build(data, path, banner=None):
     S_LAST = FIRST + max(len(sessions), 1) - 1
     R_LAST = FIRST + max(len(races), 1) - 1
     REC_LAST = FIRST + max(len(records), 1) - 1
-    L = lambda col: f"Laps!${col}${FIRST}:${col}${LAST}"
+    L = lambda col: f"'All Laps'!${col}${FIRST}:${col}${LAST}"
     SC = lambda col: f"Sessions!${col}${FIRST}:${col}${S_LAST}"
     RC = lambda col: f"Races!${col}${FIRST}:${col}${R_LAST}"
 
@@ -152,7 +152,7 @@ def build(data, path, banner=None):
             c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             c.border = BOX
             ws.column_dimensions[c.column_letter].width = w
-        ws.row_dimensions[row].height = 32
+        ws.row_dimensions[row].height = 44
         ws.freeze_panes = ws.cell(row=row + 1, column=1)
         ws.auto_filter.ref = f"A{row}:{ws.cell(row=row, column=len(cols)).column_letter}{row}"
 
@@ -308,12 +308,12 @@ def build(data, path, banner=None):
     dash.title = names("Dashboard")
 
     # ---------------------------------------------------------------- Laps
-    ws = wb.create_sheet(names("Laps"))
+    ws = wb.create_sheet(names("All Laps"))
     title(ws, "Every Lap", "Purple = your current record for that car + track   |   Green = fastest lap of the session   |   "
           "Gray = invalid lap (kept, never counts as a record)   |   Gap column: green = close to your best, red = far off")
     cols = ["Session #", "Date", "Category", "Session Type", "Car", "Track", "Lap", "Lap Time",
             "Sector 1", "Sector 2", "Sector 3", "Valid?", "Why Invalid", "Gap to Your Best (s)", "Note"]
-    header(ws, 4, cols, [9, 12, 12, 17, 24, 26, 6, 11, 10, 10, 10, 9, 15, 12, 17])
+    header(ws, 4, cols, [9, 12, 12, 17, 26, 34, 6, 11, 10, 10, 10, 9, 15, 14, 17])
     for i, l in enumerate(laps):
         r = FIRST + i
         l["row"] = r
@@ -347,7 +347,7 @@ def build(data, path, banner=None):
             "Theoretical Best", "Possible Gain (s)", "Average Lap", "Consistency (± s)",
             "S1 Avg Loss (s)", "S2 Avg Loss (s)", "S3 Avg Loss (s)", "Focus On", "Your iRating", "Your License",
             "Your SR"]
-    header(ws, 4, cols, [9, 12, 12, 17, 24, 26, 7, 8, 11, 12, 11, 11, 12, 10, 10, 10, 11, 9, 8, 8])
+    header(ws, 4, cols, [9, 12, 12, 17, 26, 34, 7, 8, 11, 12, 11, 11, 12, 10, 10, 10, 11, 9, 8, 8])
     ws["R4"].comment = Comment("Your rating for this category at the end of the session. Practice-type sessions use what "
                                "iRacing reports when the session starts; races use the result from the Races tab.",
                                "Tracker")
@@ -402,6 +402,80 @@ def build(data, path, banner=None):
     ws.cell(row=S_LAST + 2, column=1, value="Avg Loss = how much slower your average sector is than your best one. "
             "The darkest orange (and the 'Focus On' column) is where practice pays off most. Sectors are thirds "
             "of the lap.").font = f(italic=True, size=9, color="5F6B7A")
+
+    # ---------------------------------------------------------------- Laps (one column per session, grouped by car)
+    ws = wb.create_sheet(names("Laps"))
+    title(ws, "Laps by Car", "One column per session, grouped by car, with lap times down the column. "
+          "Purple = your current record   |   Green = fastest lap of the session   |   Gray = invalid (hover for why)   "
+          "|   Every detail is on the All Laps tab.")
+    laps_of = {}
+    for l in laps:
+        laps_of.setdefault(l["sid"], []).append(l)
+    car_order = []
+    for s in sessions:
+        if s["car"] not in car_order:
+            car_order.append(s["car"])
+    grid = sorted((s for s in sessions if laps_of.get(s["id"])),
+                  key=lambda s: (car_order.index(s["car"]), s["started_at"]))
+    G_TOP = 10   # first lap row
+    ws.column_dimensions["A"].width = 12
+    labels = {4: "Car", 5: "Track", 6: "Session", 7: "Best lap", 8: "Valid laps", 9: "Lap"}
+    for r, text in labels.items():
+        c = ws.cell(row=r, column=1, value=text)
+        c.font = f(size=10, bold=True, color="FFFFFF" if r in (4, 9) else NAVY)
+        c.fill = fill(NAVY) if r in (4, 9) else fill("EEF2F8")
+        c.border = BOX
+        c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    max_lap = max((l["lap"] for l in laps), default=0)
+    for n in range(1, max_lap + 1):
+        c = ws.cell(row=G_TOP + n - 1, column=1, value=n)
+        c.font, c.border = f(size=10, bold=True, color="5F6B7A"), BOX
+        c.alignment = Alignment(horizontal="center")
+        c.fill = fill("EEF2F8")
+    for j, s in enumerate(grid):
+        col = 2 + j
+        letter = ws.cell(row=1, column=col).column_letter
+        ws.column_dimensions[letter].width = 22
+        dark, light, text = cat_colors(s["category"])
+        head = [(4, s["car"], None), (5, s["track_short"], None), (6, f"{s['day']:%b %d}  ·  {s['session_type']}", None),
+                (7, f"=Sessions!I{s['row']}", LAPTIME),
+                (8, f'=Sessions!H{s["row"]}&" of "&Sessions!G{s["row"]}', None)]
+        for r, v, fm in head:
+            c = ws.cell(row=r, column=col, value=v)
+            c.border = BOX
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=(r == 4))
+            if fm:
+                c.number_format = fm
+            if r == 4:
+                c.font, c.fill = f(size=10, bold=True, color="FFFFFF"), fill(dark)
+            else:
+                c.font, c.fill = f(size=10, bold=(r == 7), color=text), fill(light)
+        ws.cell(row=9, column=col).fill = fill(NAVY)
+        ws.cell(row=9, column=col).border = BOX
+        for l in laps_of[s["id"]]:
+            c = ws.cell(row=G_TOP + l["lap"] - 1, column=col, value=f"='All Laps'!H{l['row']}")
+            c.number_format = LAPTIME
+            c.border = BOX
+            c.alignment = Alignment(horizontal="center")
+            c.font = f(size=10)
+            if l["note"] == "★ Current record":
+                c.fill, c.font = PURPLE, f(size=10, bold=True, color="6B21A8")
+            elif l["note"] == "Fastest lap":
+                c.fill, c.font = GREEN, f(size=10, bold=True)
+            elif l["valid"] == "Invalid":
+                c.font = f(size=10, italic=True, color="9AA0A6")
+                c.comment = Comment(f"Invalid: {l['reason'] or 'unknown'}", "Tracker")
+    # one merged heading per car across its columns
+    start = 0
+    for j in range(1, len(grid) + 1):
+        if j == len(grid) or grid[j]["car"] != grid[start]["car"]:
+            if j - start > 1:
+                ws.merge_cells(start_row=4, start_column=2 + start, end_row=4, end_column=1 + j)
+            start = j
+    ws.row_dimensions[4].height = 30
+    ws.freeze_panes = ws.cell(row=G_TOP, column=2)
+    if not grid:
+        ws.cell(row=G_TOP, column=2, value="No laps yet.").font = f(italic=True, color="5F6B7A")
 
     # ---------------------------------------------------------------- Races
     ws = wb.create_sheet(names("Races"))
@@ -591,7 +665,7 @@ def build(data, path, banner=None):
             ws.cell(row=hr, column=16, value="5-lap average")
             for j, l in enumerate(valid, start=1):
                 ws.cell(row=hr + j, column=14, value=j)
-                ws.cell(row=hr + j, column=15, value=f"=Laps!H{l['row']}").number_format = LAPTIME
+                ws.cell(row=hr + j, column=15, value=f"='All Laps'!H{l['row']}").number_format = LAPTIME
                 ws.cell(row=hr + j, column=16, value=f"=AVERAGE(O{hr + max(1, j - 4)}:O{hr + j})").number_format = LAPTIME
             ws.cell(row=hr, column=17, value="Sector")
             ws.cell(row=hr, column=18, value="Avg time lost (s)")
@@ -632,9 +706,9 @@ def build(data, path, banner=None):
         for l in combo_laps:
             for ci, (col, fmt_) in enumerate(zip(src, fm), start=1):
                 if col in ("I", "J", "K", "M", "N", "O"):  # may be blank: show blank, not 0
-                    ref = f'=IF(Laps!{col}{l["row"]}="","",Laps!{col}{l["row"]})'
+                    ref = f"=IF('All Laps'!{col}{l['row']}=\"\",\"\",'All Laps'!{col}{l['row']})"
                 else:
-                    ref = f"=Laps!{col}{l['row']}"
+                    ref = f"='All Laps'!{col}{l['row']}"
                 c = ws.cell(row=r, column=ci, value=ref)
                 c.font, c.border, c.alignment = f(size=10), BOX, Alignment(horizontal="center")
                 if fmt_:
@@ -862,4 +936,8 @@ def build(data, path, banner=None):
     for anchor, make in zip(slots, charts):
         make(anchor)
 
+    # tab order: overview first, the long lap list after the summary tabs
+    front = ["Dashboard", "Laps", "Sessions", "Races", "Records", "All Laps"]
+    wb._sheets.sort(key=lambda sh: front.index(sh.title) if sh.title in front else len(front))
+    wb.active = 0
     wb.save(path)
