@@ -12,6 +12,7 @@ class Launcher
         Console.Title = "iRacing Tracker";
         // Ctrl+C is meant for the tracker, so the launcher stays open and waits for it to finish saving.
         Console.CancelKeyPress += (s, e) => e.Cancel = true;
+        Console.WriteLine("Starting iRacing Tracker...");
 
         string folder = FindTrackerFolder();
         if (folder == null)
