@@ -67,6 +67,9 @@ def connect(path):
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # Test drives report placeholder ratings (iRating 1, "R 0.01"), which older versions saved as real ones.
+    conn.execute("UPDATE sessions SET ir_start = NULL, lic_start = NULL, sr_start = NULL WHERE ir_start <= 1")
+    conn.commit()
     return conn
 
 

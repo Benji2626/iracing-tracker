@@ -1,80 +1,69 @@
-// iRacing Tracker.exe: a small launcher that finds the tracker folder and runs "py -m tracker" in this window.
-// Python itself does all the work (and the saving), so this .exe never writes any files.
+// Baron Lap Lab.exe: a small launcher that finds the app folder and starts "pyw -m tracker" (Python without a
+// console window). Python does all the work and saving, so this .exe never writes any files.
 // Build it with "Build Exe.bat".
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Windows.Forms;
 
 class Launcher
 {
+    const string Name = "Baron Lap Lab";
+
+    [STAThread]
     static int Main(string[] args)
     {
-        Console.Title = "iRacing Tracker";
-        // Ctrl+C is meant for the tracker, so the launcher stays open and waits for it to finish saving.
-        Console.CancelKeyPress += (s, e) => e.Cancel = true;
-        Console.WriteLine("Starting iRacing Tracker...");
-
-        string folder = FindTrackerFolder();
+        string folder = FindAppFolder();
         if (folder == null)
         {
-            Console.WriteLine("Couldn't find the iRacing Tracker folder.");
-            Console.WriteLine("Keep it at Documents\\iRacing Tracker, or put this .exe inside it.");
-            return Finish(1);
+            Fail("Couldn't find the Baron Lap Lab folder.\n\nKeep it at Documents\\Baron Lap Lab (or Documents\\iRacing Tracker), " +
+                 "or put this .exe inside it.");
+            return 1;
         }
-
         try
         {
-            if (Run(folder, "-c \"import irsdk, openpyxl, yaml\"", true) != 0)
+            // first run: install the Python packages the app needs, in a window so you can see it working
+            if (Run("py", "-c \"import irsdk, openpyxl, yaml\"", folder, true) != 0)
             {
-                Console.WriteLine("Installing what the tracker needs - first run only...");
-                Run(folder, "-m pip install -r requirements.txt", false);
+                var pip = new ProcessStartInfo("cmd.exe",
+                    "/c title Baron Lap Lab - first-time setup & echo Installing what Baron Lap Lab needs (first run only)... & " +
+                    "py -m pip install -r requirements.txt & if errorlevel 1 pause")
+                { WorkingDirectory = folder, UseShellExecute = true };
+                using (var p = Process.Start(pip)) p.WaitForExit();
             }
             string extra = args.Length > 0 ? " " + string.Join(" ", args) : "";
-            return Finish(Run(folder, "-m tracker" + extra, false));
+            Process.Start(new ProcessStartInfo("pyw", "-m tracker" + extra) { WorkingDirectory = folder, UseShellExecute = false });
+            return 0;
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            Console.WriteLine("Python isn't installed. Get it from python.org, then try again.");
-            return Finish(1);
+            Fail("Python isn't installed. Get it from python.org (the default options are fine), then try again.");
+            return 1;
         }
     }
 
-    static string FindTrackerFolder()
+    static string FindAppFolder()
     {
-        string here = AppDomain.CurrentDomain.BaseDirectory;
-        string docs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "iRacing Tracker");
-        foreach (string dir in new[] { here, docs })
+        string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        foreach (string dir in new[] { AppDomain.CurrentDomain.BaseDirectory, Path.Combine(docs, Name),
+                                       Path.Combine(docs, "iRacing Tracker") })
             if (Directory.Exists(Path.Combine(dir, "tracker")))
                 return dir;
         return null;
     }
 
-    static int Run(string folder, string arguments, bool quiet)
+    static int Run(string exe, string arguments, string folder, bool hidden)
     {
-        var info = new ProcessStartInfo("py", arguments)
-        {
-            WorkingDirectory = folder,
-            UseShellExecute = false,
-            RedirectStandardOutput = quiet,
-            RedirectStandardError = quiet,
-        };
+        var info = new ProcessStartInfo(exe, arguments) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = hidden };
         using (Process p = Process.Start(info))
         {
-            if (quiet)
-            {
-                p.StandardOutput.ReadToEnd();
-                p.StandardError.ReadToEnd();
-            }
             p.WaitForExit();
             return p.ExitCode;
         }
     }
 
-    static int Finish(int code)
+    static void Fail(string message)
     {
-        Console.WriteLine();
-        Console.Write("Press any key to close this window . . .");
-        try { Console.ReadKey(true); } catch (InvalidOperationException) { }
-        return code;
+        MessageBox.Show(message, Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 }

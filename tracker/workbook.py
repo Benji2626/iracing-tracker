@@ -7,6 +7,8 @@ import re
 from datetime import date, datetime
 
 from openpyxl import Workbook
+
+from . import config
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.chart.legend import Legend
 from openpyxl.comments import Comment
@@ -564,7 +566,7 @@ def build(data, path, banner=None):
     ws = dash
     ws.sheet_properties.tabColor = NAVY
     ws.sheet_view.showGridLines = False
-    ws["A1"] = "iRacing Tracker"
+    ws["A1"] = config.APP_NAME
     ws["A1"].font = f(bold=True, size=20, color=NAVY)
     ws["A2"] = banner or f"Updated {datetime.now():%b %d, %Y at %I:%M %p}"
     ws["A2"].font = f(italic=True, size=10, color="B91C1C" if banner else "5F6B7A")

@@ -159,7 +159,7 @@ class DiscordNotifier:
         return True
 
     def _post(self, embed):
-        body = json.dumps({"username": "iRacing Tracker", "embeds": [embed]}).encode("utf-8")
+        body = json.dumps({"username": config.APP_NAME, "embeds": [embed]}).encode("utf-8")
         for attempt in range(3):
             req = urllib.request.Request(self.url, data=body, method="POST", headers={
                 "Content-Type": "application/json", "User-Agent": "iRacingTracker (personal lap tracker, 1.0)"})

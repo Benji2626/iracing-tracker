@@ -7,22 +7,16 @@ venv/
 # Excel lock files created while a workbook is open
 ~$*.xlsx
 
-# Your real race data stays on your PC
-iRacing Tracker.xlsx
+# Your real race data stays on your PC (database, log, exported spreadsheets)
 data/
+*.xlsx
 
 # Windows
 Thumbs.db
 desktop.ini
 
-# Temporary file written while the workbook is rebuilt
-*.tmp.xlsx
-
 # Your Discord webhook link is private
 discord_webhook.txt
 
-# Example workbook from py -m tracker --demo
-iRacing Tracker (MOCK).xlsx
-
 # Built by Build Exe.bat
-iRacing Tracker.exe
+*.exe

@@ -1,5 +1,5 @@
 @echo off
-title iRacing Tracker - rebuild Excel file
+title Baron Lap Lab - export to Excel
 cd /d "%~dp0"
 py -m tracker --rebuild
 pause

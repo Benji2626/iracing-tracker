@@ -1,17 +1,16 @@
-"""Settings you might want to change. Edit the values, save, and restart the tracker."""
+"""Settings you might want to change. Edit the values, save, and restart the app."""
 from pathlib import Path
 
+APP_NAME = "Baron Lap Lab"
 ROOT = Path(__file__).resolve().parent.parent
 
-# Where your data lives. The database is the master copy; the Excel file is rebuilt from it.
+# Where your data lives. The database is the master copy; "Export to Excel" builds the spreadsheet from it.
 DATA_DIR = ROOT / "data"
 DB_PATH = DATA_DIR / "tracker.db"
-WORKBOOK_PATH = ROOT / "iRacing Tracker.xlsx"
+LOG_PATH = DATA_DIR / "app.log"
+WORKBOOK_PATH = ROOT / "Baron Lap Lab.xlsx"
 
-# How often (seconds) the Excel file is rebuilt while you drive. It is also rebuilt when a session ends.
-WORKBOOK_UPDATE_SECONDS = 30
-
-# How many recent sessions / races the Dashboard bar charts show.
+# How many recent sessions / races the Dashboard charts show.
 DASHBOARD_CHART_ITEMS = 20
 
 # iRacing reports road cars as one category, so the tracker decides Sports Car vs Formula from the car name.

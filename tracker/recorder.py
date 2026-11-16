@@ -72,12 +72,41 @@ class Recorder:
         self._reset_lap()
         self.last_pct = None
         self.last_time = None
+        self.last_t = {}
+        self.last_lap = None     # the most recent finished lap, for the live screen
 
     # ------------------------------------------------------------------ public
+    def live(self):
+        """A snapshot of what's happening right now, for the app's live screen."""
+        s = self.session
+        if not s:
+            return None
+        t = self.last_t
+        lap = None
+        if self.lap_start is not None and self.last_time is not None:
+            start = self.lap_start
+            sectors = []
+            for k in (1, 2):
+                if k in self.splits:
+                    sectors.append(round(self.splits[k] - start, 3))
+                    start = self.splits[k]
+            inc = 0
+            if self.inc_start is not None and t.get("PlayerCarMyIncidentCount") is not None:
+                inc = t["PlayerCarMyIncidentCount"] - self.inc_start
+            lap = dict(number=s["lap_no"] + (2 if self.pending else 1), elapsed=round(self.last_time - self.lap_start, 3),
+                       sectors=sectors, invalid=self._reason(self.flags, inc))
+        return dict(session=dict(id=s["id"], type=s["type"], car=s["car"], track=s["track"], category=s["category"],
+                                 series=s["series"], is_race=s["is_race"], ir=s["ir"], lic=s["lic"], sr=s["sr"],
+                                 laps=s["lap_no"], best=s["best"], record=s["record"],
+                                 record_before=s["record_before"]),
+                    lap=lap, last_lap=self.last_lap, on_track=bool(t.get("IsOnTrack")),
+                    on_pit_road=bool(t.get("OnPitRoad")))
+
     def tick(self, t, info, info_changed=False):
         """Process one telemetry snapshot. Returns True if anything was saved."""
         if not t or not info or t.get("IsReplayPlaying"):
             return False
+        self.last_t = t
         try:
             me = self._me(info)
         except (KeyError, TypeError, StopIteration):
@@ -113,6 +142,7 @@ class Recorder:
                 self._emit("session", dict(base, **summary, record_before=s["record_before"]))
         self.key = None
         self.session = None
+        self.last_lap = None
         self._reset_lap()
         self.last_pct = None
 
@@ -156,6 +186,9 @@ class Recorder:
         category = categorize(wi.get("Category"), car)
         lic, sr = parse_license(me.get("LicString"))
         ir = me.get("IRating") or None
+        if ir is not None and ir <= 1:
+            # test drives report a placeholder (iRating 1, "R 0.01") instead of your real ratings
+            ir = lic = sr = None
         series_id = wi.get("SeriesID") or None
         series = config.SERIES_NAMES.get(series_id) or wi.get("SeriesName") or (
             f"{me.get('CarScreenNameShort') or car} series #{series_id}" if series_id else None)
@@ -286,6 +319,19 @@ class Recorder:
         self.last_pct, self.last_time = pct, now
         return saved
 
+    @staticmethod
+    def _reason(flags, incidents):
+        """Why a lap is invalid (None if it's clean)."""
+        if "pit" in flags:
+            return "Pit lane"
+        if incidents >= 4:
+            return "Contact"
+        if incidents >= 2:
+            return "Loss of control"
+        if "off" in flags or incidents >= 1:
+            return "Off track"
+        return None
+
     def _official_time_ready(self, t):
         v = t.get("LapLastLapTime")
         return v is not None and v > 0 and v != self.pending["official_before"]
@@ -307,15 +353,7 @@ class Recorder:
         inc = 0
         if t is not None and p["inc_start"] is not None and t.get("PlayerCarMyIncidentCount") is not None:
             inc = t["PlayerCarMyIncidentCount"] - p["inc_start"]
-        reason = None
-        if "pit" in p["flags"]:
-            reason = "Pit lane"
-        elif inc >= 4:
-            reason = "Contact"
-        elif inc >= 2:
-            reason = "Loss of control"
-        elif "off" in p["flags"] or inc >= 1:
-            reason = "Off track"
+        reason = self._reason(p["flags"], inc)
         valid = reason is None
 
         s = self.session
@@ -323,6 +361,7 @@ class Recorder:
         db.add_lap(self.conn, s["id"], s["lap_no"], round(lap_time, 3), s1, s2, s3, valid, reason)
 
         note = ""
+        prev_best, prev_record = s["best"], s["record"]
         if valid:
             if s["record"] is None or lap_time < s["record"]:
                 note = "  *** NEW RECORD ***" if s["record"] is not None else "  * first record for this car + track"
@@ -331,6 +370,10 @@ class Recorder:
                 note = "  + session best"
             if s["best"] is None or lap_time < s["best"]:
                 s["best"] = lap_time
+        self.last_lap = dict(number=s["lap_no"], time=round(lap_time, 3), sectors=[s1, s2, s3], valid=valid,
+                             reason=reason, prev_best=prev_best, prev_record=prev_record,
+                             new_record=valid and prev_record is not None and lap_time < prev_record,
+                             session_best=valid and (prev_best is None or lap_time < prev_best))
         sectors = f"  S1 {s1:.3f}  S2 {s2:.3f}  S3 {s3:.3f}" if s1 is not None else ""
         status = "valid" if valid else f"INVALID ({reason})"
         self.log(f"Lap {s['lap_no']:>3}  {fmt_time(lap_time)}{sectors}  {status}{note}")

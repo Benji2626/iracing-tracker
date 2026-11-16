@@ -1,1 +1,1 @@
-"""iRacing Tracker: records your laps and races and writes them to an Excel workbook."""
+"""Baron Lap Lab: records your iRacing laps and races and shows them in an app (with Excel export)."""

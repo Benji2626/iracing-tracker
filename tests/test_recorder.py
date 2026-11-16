@@ -162,14 +162,42 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(kind, "race")
         self.assertEqual((result["finished"], result["qualified"], result["fastest_by"]), (2, 3, "D. Ferreira"))
 
-        # next session: iRacing now reports the real rating, which replaces the estimate
-        new_info = make_info(official=False, session_type="Offline Testing", event_type="Test",
+        # a test drive reports placeholder ratings (iRating 1, "R 0.01"): they must not replace the estimate
+        placeholder = make_info(official=False, session_type="Offline Testing", event_type="Test",
+                                drivers=[driver(0, "Me", 1, "R 0.01")], session_id=556)
+        Sim(self.rec, placeholder, pct=0.5).drive(1.0, 88.0)
+        race = dict(self.conn.execute("SELECT * FROM races").fetchone())
+        self.assertEqual((race["ir_after"], race["ir_status"]), (expected_ir, "Estimated"))
+        s = self.conn.execute("SELECT * FROM sessions WHERE subsession_id = 556").fetchone()
+        self.assertEqual((s["ir_start"], s["lic_start"], s["sr_start"]), (None, None, None))
+        self.rec.close()
+
+        # next official session: iRacing reports the real rating, which replaces the estimate
+        new_info = make_info(official=True, session_type="Practice", event_type="Race", session_id=557,
                              drivers=[driver(0, "Me", 1281, "R 2.74")])
         Sim(self.rec, new_info, pct=0.5).drive(1.0, 88.0)
         race = dict(self.conn.execute("SELECT * FROM races").fetchone())
         self.assertEqual((race["ir_after"], race["sr_after"], race["ir_status"]), (1281, 2.74, "Actual"))
         kind, rating = self.events[-1]
         self.assertEqual((kind, rating["ir"], rating["ir_before"], rating["estimate"]), ("rating", 1281, 1250, expected_ir))
+
+    def test_live_snapshot_for_the_app(self):
+        info = make_info(official=False, session_type="Offline Testing", event_type="Test",
+                         drivers=[driver(0, "Me", 1250, "R 2.62")])
+        sim = Sim(self.rec, info, pct=0.9)
+        sim.drive(6.5, 60.0)
+        sim.lap(60.0)
+        sim.drive(3.0 + 60.0 * 0.4, 60.0)    # official time arrives; then part way round the next lap
+        live = self.rec.live()
+        self.assertEqual((live["session"]["type"], live["session"]["laps"]), ("Test Drive", 1))
+        self.assertEqual(live["lap"]["number"], 2)
+        self.assertAlmostEqual(live["lap"]["elapsed"], 27.5, delta=0.1)   # each lap() ends 0.5 s past the line
+        self.assertEqual(len(live["lap"]["sectors"]), 1)          # past the first third only
+        self.assertIsNone(live["lap"]["invalid"])
+        self.assertAlmostEqual(live["last_lap"]["time"], 60.0, delta=0.02)
+        self.assertTrue(live["last_lap"]["valid"] and live["last_lap"]["session_best"])
+        self.rec.close()
+        self.assertIsNone(self.rec.live())
 
     def test_leaving_the_car_discards_the_partial_lap(self):
         info = make_info(official=False, session_type="Offline Testing", event_type="Test",

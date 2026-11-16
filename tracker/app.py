@@ -1,135 +1,279 @@
-"""The tracker window: connects to iRacing, records, and keeps the Excel workbook up to date."""
+"""Baron Lap Lab: records laps from iRacing in the background and shows them in the app window.
+
+The window is a page served by tracker/server.py and opened in Microsoft Edge's app mode (no address bar or
+tabs), so nothing extra needs installing. Closing the window stops the app.
+"""
+import ctypes
 import os
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import traceback
+from collections import deque
 from datetime import datetime
+from pathlib import Path
 
 from . import config, db, workbook
 from .recorder import SESSION_INFO, TELEMETRY, Recorder
 
+_lines = deque(maxlen=500)
+_log_lock = threading.Lock()
+
 
 def log(msg):
-    print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
+    line = f"[{datetime.now():%H:%M:%S}] {msg}"
+    with _log_lock:
+        _lines.append(line)
+        if sys.stdout:
+            try:
+                print(line, flush=True)
+            except (OSError, ValueError):
+                pass
+        try:
+            config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+            with open(config.LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(f"{datetime.now():%Y-%m-%d} {line}\n")
+        except OSError:
+            pass
 
 
-class WorkbookWriter:
-    """Rebuilds the Excel file in the background so recording never stutters.
+def _trim_log_file():
+    try:
+        if config.LOG_PATH.stat().st_size > 1_000_000:
+            config.LOG_PATH.write_text("", encoding="utf-8")
+    except OSError:
+        pass
 
-    If Excel has the file open, Windows won't let it be replaced; the data is safe in the database and the
-    workbook is rebuilt as soon as the file is closed.
-    """
 
-    def __init__(self, db_path, out_path):
-        self.db_path, self.out_path = db_path, out_path
-        self.dirty = True
-        self.last = 0.0
-        self.thread = None
-        self.blocked = False
+# ---------------------------------------------------------------------------- recording
+class Tracker(threading.Thread):
+    """Reads iRacing's live data ~60 times a second and records it (runs in the background)."""
 
-    def request(self, now=False):
-        self.dirty = True
-        if now:
-            self.last = 0.0
+    def __init__(self, db_path):
+        super().__init__(daemon=True, name="tracker")
+        self.db_path = db_path
+        self.stop_event = threading.Event()
+        self.connected = False
+        self.version = 0          # goes up whenever something is saved, so the window knows to refresh
+        self.rec = None
+        self.error = None
 
-    def tick(self):
-        if self.thread and self.thread.is_alive():
-            return
-        wait = 5 if self.blocked else config.WORKBOOK_UPDATE_SECONDS
-        if self.dirty and time.time() - self.last >= wait:
-            self.dirty, self.last = False, time.time()
-            self.thread = threading.Thread(target=self.write, daemon=True)
-            self.thread.start()
+    def run(self):
+        try:
+            self._run()
+        except Exception:
+            self.error = traceback.format_exc()
+            log("The tracker hit a problem and stopped recording:\n" + self.error)
 
-    def write(self):
-        tmp = self.out_path.with_name(self.out_path.stem + ".tmp.xlsx")
+    def _run(self):
+        import irsdk
+        from .notify import DiscordNotifier
+
+        conn = db.connect(self.db_path)
+        notifier = DiscordNotifier(log)
+        log("Discord: results will be sent to your channel." if notifier.enabled else
+            "Discord: off (paste a webhook link into discord_webhook.txt to get results on your phone).")
+        rec = self.rec = Recorder(conn, log, events=notifier.handle)
+        ir = irsdk.IRSDK()
+        last_update, info, waiting_logged = None, {}, False
+        try:
+            while not self.stop_event.is_set():
+                if not self.connected:
+                    if ir.startup() and ir.is_initialized and ir.is_connected:
+                        self.connected, last_update = True, None
+                        log("Connected to iRacing.")
+                    else:
+                        if not waiting_logged:
+                            log("Waiting for iRacing...")
+                            waiting_logged = True
+                        self.stop_event.wait(1)
+                        continue
+                if not (ir.is_initialized and ir.is_connected):
+                    self.connected, waiting_logged = False, False
+                    rec.close()
+                    ir.shutdown()
+                    log("iRacing closed.")
+                    self.version += 1
+                    continue
+
+                ir.freeze_var_buffer_latest()
+                t = {k: ir[k] for k in TELEMETRY}
+                changed = ir.session_info_update != last_update
+                if changed:
+                    last_update = ir.session_info_update
+                    info = {k: ir[k] for k in SESSION_INFO}
+                ir.unfreeze_var_buffer_latest()
+
+                if rec.tick(t, info, changed):
+                    self.version += 1
+                self.stop_event.wait(1 / 60)
+        finally:
+            rec.close()
+            notifier.flush()
+            conn.close()
+            log("Recording stopped.")
+
+    def stop(self):
+        self.stop_event.set()
+        self.join(timeout=10)
+
+
+# ---------------------------------------------------------------------------- the app
+class App:
+    def __init__(self, demo=False):
+        self.demo = demo
+        self.last_seen = time.time()
+        self.done = threading.Event()
+        if demo:
+            from . import demo as demo_data
+            self.db_path = Path(tempfile.gettempdir()) / "baron-lap-lab-demo.db"
+            self.db_path.unlink(missing_ok=True)
+            conn = db.connect(self.db_path)
+            demo_data.fill(conn)
+            conn.close()
+            self.tracker = None
+        else:
+            self.db_path = config.DB_PATH
+            self.tracker = Tracker(self.db_path)
+
+    # called by the server
+    def touch(self):
+        self.last_seen = time.time()
+
+    def log(self, msg):
+        log(msg)
+
+    def log_lines(self):
+        with _log_lock:
+            return list(_lines)
+
+    def live(self):
+        tr = self.tracker
+        live = None
+        if tr and tr.rec and tr.connected:
+            try:
+                live = tr.rec.live()
+            except Exception:   # the recorder changed mid-read; the next poll gets it
+                live = None
+        return dict(connected=bool(tr and tr.connected), demo=self.demo, version=tr.version if tr else 0,
+                    live=live, error=tr.error if tr else None)
+
+    def export_excel(self):
+        path = config.ROOT / "Baron Lap Lab (DEMO).xlsx" if self.demo else config.WORKBOOK_PATH
         try:
             conn = db.connect(self.db_path)
             data = db.load_all(conn)
             conn.close()
-            workbook.build(data, tmp)
-            os.replace(tmp, self.out_path)
-            if self.blocked:
-                log("Excel file updated (thanks for closing it).")
-            self.blocked = False
+            tmp = path.with_name(path.stem + ".tmp.xlsx")
+            workbook.build(data, tmp, banner="DEMO DATA: made-up example." if self.demo else None)
+            os.replace(tmp, path)
         except PermissionError:
-            self.dirty = True
-            if not self.blocked:
-                log("Excel has the workbook open, so it can't be updated yet. Your laps are saved; close Excel "
-                    "and it updates within a few seconds.")
-            self.blocked = True
-        except Exception:
-            self.dirty = True
-            log("Couldn't update the Excel file:\n" + traceback.format_exc())
+            return dict(ok=False, message=f"{path.name} is open in Excel. Close it and try again.")
+        try:
+            os.startfile(path)
+        except OSError:
+            pass
+        log(f"Exported {path}")
+        return dict(ok=True, message=f"Saved {path.name} in the app folder and opened it.")
+
+    def quit(self):
+        self.done.set()
+
+    # running
+    def run(self):
+        from .server import AppServer
+        log(f"{config.APP_NAME} is starting" + (" with demo data." if self.demo else "."))
+        if self.tracker:
+            self.tracker.start()
+        server = AppServer(self)
+        server.start()
+        window = open_window(server.url)
+        try:
+            self._wait(window)
+        except KeyboardInterrupt:
+            pass
         finally:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+            log("Closing...")
+            if self.tracker:
+                self.tracker.stop()
+            server.stop()
+            if window and window.poll() is None:
+                window.terminate()
+
+    def _wait(self, window):
+        """Stay open until the window is closed (or Quit is pressed)."""
+        started = time.time()
+        while not self.done.is_set():
+            if window is not None and window.poll() is not None:
+                if time.time() - started > 15:
+                    return  # the window was closed
+                # Edge handed the window to a copy that was already running: fall back to watching the page
+                window = None
+            if window is None and time.time() - self.last_seen > 180:
+                return      # the page hasn't checked in for 3 minutes: it was closed
+            self.done.wait(0.5)
 
 
-def run():
-    import irsdk
+def find_edge():
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            p = Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+            if p.is_file():
+                return p
+    return None
 
-    log("iRacing Tracker is running. Leave this window open while you drive (close it or press Ctrl+C to stop).")
-    log(f"Excel file: {config.WORKBOOK_PATH}")
-    conn = db.connect(config.DB_PATH)
-    writer = WorkbookWriter(config.DB_PATH, config.WORKBOOK_PATH)
-    from .notify import DiscordNotifier
-    notifier = DiscordNotifier(log)
-    log("Discord: results will be sent to your channel." if notifier.enabled else
-        "Discord: off (paste a webhook link into discord_webhook.txt to get results on your phone).")
-    rec = Recorder(conn, log, events=notifier.handle)
-    ir = irsdk.IRSDK()
-    connected = False
-    last_update = None
-    info = {}
-    waiting_logged = False
+
+def open_window(url):
+    """Open the app window. Returns the Edge process (or None if it opened in the normal browser)."""
+    edge = find_edge()
+    if edge:
+        profile = config.DATA_DIR / "window"
+        profile.mkdir(parents=True, exist_ok=True)
+        return subprocess.Popen([str(edge), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
+                                 "--no-default-browser-check", "--window-size=1440,920", "--disable-sync"])
+    import webbrowser
+    log("Microsoft Edge wasn't found, so the app opened in your web browser. Use Quit in the app to stop it.")
+    webbrowser.open(url)
+    return None
+
+
+# ---------------------------------------------------------------------------- one copy at a time
+def already_running():
+    """True if Baron Lap Lab is already open (then its window is brought to the front instead)."""
+    if os.name != "nt":
+        return False
+    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+    already_running.handle = k32.CreateMutexW(None, False, "BaronLapLab.SingleInstance")
+    if k32.GetLastError() != 183:   # ERROR_ALREADY_EXISTS
+        return False
+    hwnd = u32.FindWindowW(None, config.APP_NAME)
+    if hwnd:
+        u32.ShowWindow(hwnd, 9)      # SW_RESTORE
+        u32.SetForegroundWindow(hwnd)
+    return True
+
+
+def message_box(text):
+    if os.name == "nt":
+        ctypes.windll.user32.MessageBoxW(None, text, config.APP_NAME, 0x10)
+
+
+def main(demo=False):
+    _trim_log_file()
+    if not demo and already_running():
+        return
     try:
-        while True:
-            if not connected:
-                if ir.startup() and ir.is_initialized and ir.is_connected:
-                    connected, last_update = True, None
-                    log("Connected to iRacing.")
-                else:
-                    if not waiting_logged:
-                        log("Waiting for iRacing...")
-                        waiting_logged = True
-                    writer.tick()
-                    time.sleep(1)
-                    continue
-            if not (ir.is_initialized and ir.is_connected):
-                connected, waiting_logged = False, False
-                rec.close()
-                ir.shutdown()
-                log("iRacing closed.")
-                writer.request(now=True)
-                continue
-
-            ir.freeze_var_buffer_latest()
-            t = {k: ir[k] for k in TELEMETRY}
-            changed = ir.session_info_update != last_update
-            if changed:
-                last_update = ir.session_info_update
-                info = {k: ir[k] for k in SESSION_INFO}
-            ir.unfreeze_var_buffer_latest()
-
-            before = rec.session["id"] if rec.session else None
-            if rec.tick(t, info, changed):
-                after = rec.session["id"] if rec.session else None
-                writer.request(now=before is not None and before != after)  # session ended: update right away
-            writer.tick()
-            time.sleep(1 / 60)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        rec.close()
-        log("Stopping: saving the Excel file...")
-        writer.write()
-        notifier.flush()
-        conn.close()
+        App(demo=demo).run()
+    except Exception:
+        err = traceback.format_exc()
+        log("Baron Lap Lab crashed:\n" + err)
+        message_box(f"Baron Lap Lab hit a problem and has to close.\n\nDetails are in {config.LOG_PATH}\n\n"
+                    + err[-600:])
 
 
+# ---------------------------------------------------------------------------- command-line extras
 def test_discord():
     from .notify import DiscordNotifier, race_message
     notifier = DiscordNotifier(log)
@@ -137,7 +281,7 @@ def test_discord():
         print(f"No webhook link found in {config.DISCORD_WEBHOOK_FILE.name}. Paste the link from Discord on its own "
               "line, save the file, and try again.")
         return
-    notifier.send({"title": "✅ iRacing Tracker is connected", "color": 0x16A34A,
+    notifier.send({"title": f"✅ {config.APP_NAME} is connected", "color": 0x16A34A,
                    "description": "Your results will show up here. Below is what a race result looks like."}, wait=True)
     notifier.send(race_message(dict(
         series="Example: Rookie Formula Vee", car="Formula Vee", track="Summit Point Raceway - Main",
@@ -146,20 +290,13 @@ def test_discord():
         fastest_lic="D", fastest_sr=3.31, fastest_ir=1588)), wait=True)
 
 
-def rebuild(demo=False):
-    if demo:
-        path = config.ROOT / "iRacing Tracker (MOCK).xlsx"
-        conn = db.connect(":memory:")
-        from . import demo as demo_data
-        demo_data.fill(conn)
-        banner = "MOCK DATA — example only, to preview the layout."
-    else:
-        path = config.WORKBOOK_PATH
-        conn = db.connect(config.DB_PATH)
-        banner = None
+def rebuild():
+    """Build the Excel file from your saved data (same as Export to Excel in the app)."""
+    path = config.WORKBOOK_PATH
+    conn = db.connect(config.DB_PATH)
     data = db.load_all(conn)
     tmp = path.with_name(path.stem + ".tmp.xlsx")
-    workbook.build(data, tmp, banner=banner)
+    workbook.build(data, tmp)
     try:
         os.replace(tmp, path)
     except PermissionError:
