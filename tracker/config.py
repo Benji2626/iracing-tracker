@@ -1,4 +1,5 @@
 """Settings you might want to change. Edit the values, save, and restart the app."""
+import os
 from pathlib import Path
 
 APP_NAME = "Baron Lap Lab"
@@ -9,6 +10,9 @@ DATA_DIR = ROOT / "data"
 DB_PATH = DATA_DIR / "tracker.db"
 LOG_PATH = DATA_DIR / "app.log"
 WORKBOOK_PATH = ROOT / "Baron Lap Lab.xlsx"
+# Edge keeps the app window's own settings here. It's outside Documents on purpose: Windows' ransomware protection
+# (Controlled Folder Access) can stop Edge from saving inside Documents.
+WINDOW_PROFILE_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Baron Lap Lab" / "window"
 
 # How many recent sessions / races the Dashboard charts show.
 DASHBOARD_CHART_ITEMS = 20

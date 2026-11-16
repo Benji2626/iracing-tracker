@@ -83,8 +83,9 @@ async function poll() {
     state.live = live;
     const st = $("#status");
     st.className = "status " + (live.connected ? "on" : "wait");
-    st.querySelector(".status-text").textContent = live.demo ? "Demo data" :
+    st.querySelector(".status-text").textContent = live.error ? "Not recording: see Log" : live.demo ? "Demo data" :
       live.connected ? "Connected to iRacing" : "Waiting for iRacing";
+    if (live.error) st.className = "status";
     if (live.version !== state.version) {
       const first = state.version === -1;
       state.version = live.version; state.all = null; state.cache = {};

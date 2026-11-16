@@ -125,6 +125,7 @@ class App:
     def __init__(self, demo=False):
         self.demo = demo
         self.last_seen = time.time()
+        self.page_seen = False
         self.done = threading.Event()
         if demo:
             from . import demo as demo_data
@@ -141,6 +142,7 @@ class App:
     # called by the server
     def touch(self):
         self.last_seen = time.time()
+        self.page_seen = True
 
     def log(self, msg):
         log(msg)
@@ -191,7 +193,7 @@ class App:
         server.start()
         window = open_window(server.url)
         try:
-            self._wait(window)
+            self._wait(window, server.url)
         except KeyboardInterrupt:
             pass
         finally:
@@ -202,16 +204,28 @@ class App:
             if window and window.poll() is None:
                 window.terminate()
 
-    def _wait(self, window):
+    def _wait(self, window, url):
         """Stay open until the window is closed (or Quit is pressed)."""
         started = time.time()
+        browser_tried = window is None
         while not self.done.is_set():
             if window is not None and window.poll() is not None:
-                if time.time() - started > 15:
+                if self.page_seen and time.time() - started > 15:
                     return  # the window was closed
-                # Edge handed the window to a copy that was already running: fall back to watching the page
+                # Edge exited straight away (or handed the window to a copy already running): watch the page instead
                 window = None
-            if window is None and time.time() - self.last_seen > 180:
+            if not self.page_seen and time.time() - started > 20:
+                if not browser_tried:
+                    log("The app window didn't open, so trying your web browser instead.")
+                    import webbrowser
+                    webbrowser.open(url)
+                    browser_tried, started = True, time.time()
+                else:
+                    log("The app window couldn't be opened.")
+                    message_box("Baron Lap Lab couldn't open its window.\n\n"
+                                f"Details are in {config.LOG_PATH}")
+                    return
+            if window is None and self.page_seen and time.time() - self.last_seen > 180:
                 return      # the page hasn't checked in for 3 minutes: it was closed
             self.done.wait(0.5)
 
@@ -229,7 +243,7 @@ def open_window(url):
     """Open the app window. Returns the Edge process (or None if it opened in the normal browser)."""
     edge = find_edge()
     if edge:
-        profile = config.DATA_DIR / "window"
+        profile = config.WINDOW_PROFILE_DIR
         profile.mkdir(parents=True, exist_ok=True)
         return subprocess.Popen([str(edge), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
                                  "--no-default-browser-check", "--window-size=1440,920", "--disable-sync"])

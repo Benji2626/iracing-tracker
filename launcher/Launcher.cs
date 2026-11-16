@@ -1,5 +1,5 @@
-// Baron Lap Lab.exe: a small launcher that finds the app folder and starts "pyw -m tracker" (Python without a
-// console window). Python does all the work and saving, so this .exe never writes any files.
+// Baron Lap Lab.exe: a small launcher that finds the app folder and starts "py -m tracker" with no console window.
+// Python does all the work and saving, so this .exe never writes any files.
 // Build it with "Build Exe.bat".
 using System;
 using System.Diagnostics;
@@ -32,7 +32,10 @@ class Launcher
                 using (var p = Process.Start(pip)) p.WaitForExit();
             }
             string extra = args.Length > 0 ? " " + string.Join(" ", args) : "";
-            Process.Start(new ProcessStartInfo("pyw", "-m tracker" + extra) { WorkingDirectory = folder, UseShellExecute = false });
+            // python.exe with its console hidden (rather than pythonw.exe): it's the program people have usually already
+            // allowed through Windows' Controlled Folder Access, which guards the Documents folder
+            Process.Start(new ProcessStartInfo("py", "-m tracker" + extra)
+                          { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true });
             return 0;
         }
         catch (System.ComponentModel.Win32Exception)
