@@ -63,6 +63,13 @@ class WebhookTests(unittest.TestCase):
             with mock.patch.object(config, "DISCORD_WEBHOOK_FILE", p):
                 self.assertIsNone(notify.webhook_url())
 
+    def test_creates_file_with_instructions_when_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "discord_webhook.txt"
+            with mock.patch.object(config, "DISCORD_WEBHOOK_FILE", p):
+                self.assertIsNone(notify.webhook_url())
+            self.assertIn("paste your Discord webhook link", p.read_text(encoding="utf-8"))
+
     def test_off_without_link_and_respects_settings(self):
         n = notify.DiscordNotifier(log=lambda m: None, url="")
         self.assertFalse(n.enabled)

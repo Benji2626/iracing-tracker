@@ -740,7 +740,7 @@ def build(data, path, banner=None):
             ("Laps Driven", f"=COUNTIFS({tm})", "0"),
             ("Valid Laps", f'=IFERROR(COUNTIFS({tm},{L("L")},"Valid")/COUNTIFS({tm}),"—")', "0%"),
             ("Sessions", f'=COUNTIFS({SC("F")},"{trk}")', "0"),
-            ("Last Visit", f'=_xlfn.MAXIFS({SC("B")},{SC("F")},"{trk}")', "mmm d, yyyy"),
+            ("Last Visit", f'=_xlfn.MAXIFS({SC("B")},{SC("F")},"{trk}")', "mmm d"),
         ])
         keys_here = sorted([k for k in rec_keys if k[1] == trk],
                            key=lambda k: (records[k] is None, records[k] or 0))

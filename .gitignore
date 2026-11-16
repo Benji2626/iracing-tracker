@@ -7,7 +7,7 @@ venv/
 # Excel lock files created while a workbook is open
 ~$*.xlsx
 
-# Your real race data stays on your PC (the mock workbook is committed on purpose)
+# Your real race data stays on your PC
 iRacing Tracker.xlsx
 data/
 

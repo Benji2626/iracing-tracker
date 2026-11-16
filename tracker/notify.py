@@ -18,10 +18,25 @@ GOLD = 0xF59E0B
 GREEN = 0x16A34A
 
 
+WEBHOOK_TEMPLATE = """\
+Optional: paste your Discord webhook link on the empty line below and save this file.
+The tracker will then post your results to that Discord channel (see README.md, "Results on your phone").
+Keep this link private: anyone who has it can post to your channel.
+
+"""
+
+
 def webhook_url():
-    """The webhook link from discord_webhook.txt, or None if it hasn't been set up."""
+    """The webhook link from discord_webhook.txt, or None if it hasn't been set up.
+    Creates the file with instructions the first time, so it's there to paste into."""
     try:
         text = config.DISCORD_WEBHOOK_FILE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        try:
+            config.DISCORD_WEBHOOK_FILE.write_text(WEBHOOK_TEMPLATE, encoding="utf-8")
+        except OSError:
+            pass
+        return None
     except OSError:
         return None
     for line in text.splitlines():
