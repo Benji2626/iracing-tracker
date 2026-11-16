@@ -5,7 +5,8 @@ Excel workbook built for getting faster.
 
 ## How to use it
 
-1. Double-click **`Start Tracker.bat`**. The first time, it installs what it needs (Python 3 is required).
+1. Double-click **`iRacing Tracker.exe`** (or `Start Tracker.bat`). The first time, it installs what it needs
+   (Python 3 is required). The .exe can live on your desktop: it finds the tracker in `Documents\iRacing Tracker`.
 2. Leave the window open and drive. Each lap is printed as you finish it, along with session bests and new records.
 3. Open **`iRacing Tracker.xlsx`** whenever you like. It updates every 30 seconds while you drive and again when a
    session ends.
@@ -80,3 +81,5 @@ you can delete afterwards.
 - `tracker/workbook.py`: builds the Excel file from the database.
 - `tracker/db.py`, `tracker/ratings.py`, `tracker/app.py`: database, rating math, main loop.
 - Tests (simulated telemetry, no iRacing needed): `py -m unittest discover tests`
+- `launcher/Launcher.cs`: the source of `iRacing Tracker.exe`, a small launcher that runs `py -m tracker`.
+  `Build Exe.bat` compiles it with the C# compiler built into Windows (no installs needed).
