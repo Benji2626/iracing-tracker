@@ -48,7 +48,9 @@ change anything in the sim. Your data stays on your PC.
 
 ![Dashboard](docs/dashboard.png)
 
-![Test drives](docs/laps.png)
+![Test drives](docs/practice.png)
+
+![Official races](docs/official.png)
 
 ![Track page](docs/track.png)
 

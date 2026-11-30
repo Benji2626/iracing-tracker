@@ -21,6 +21,8 @@ SESSIONS = [  # start time, type, car, track, laps, starting pace (s), seconds g
     (datetime(2026, 11, 7, 21, 10), "Official Race", VEE, SUM, 16, 88.6, 0.7),
     (datetime(2026, 11, 9, 18, 0), "Time Attack", GT3, WGB, 8, 114.6, 1.4),
     (datetime(2026, 11, 10, 19, 0), "Test Drive", MX5, LRP, 15, 60.1, 1.0),
+    (datetime(2026, 11, 11, 19, 30), "Test Drive", CAT7, LRP, 18, 61.2, 0.9),
+    (datetime(2026, 11, 12, 20, 0), "Test Drive", CAT7, SUM, 14, 79.6, 1.2),
 ]
 
 
