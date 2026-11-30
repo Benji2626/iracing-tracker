@@ -104,7 +104,9 @@ class AppServer:
             if name == "session":
                 return views.session(d, int(q.get("id", 0)))
             if name == "laps":
-                return views.laps_by_car(d)
+                return [c for c in views.laps_by_car(d) if not c["session"]["type"].startswith("Official")]
+            if name == "official":
+                return views.official_events(d)
             if name == "track":
                 return views.track(d, q.get("name", ""))
             if name == "series":

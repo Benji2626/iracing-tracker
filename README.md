@@ -38,7 +38,8 @@ change anything in the sim. Your data stays on your PC.
 |---|---|
 | Live | The timing screen while you drive, plus every lap of the current session |
 | Dashboard | Ratings for each category, practice totals, charts, recent sessions |
-| Laps by Car | Your laps side by side: one column per session, grouped by car |
+| Test Drives | Test drive and time attack laps: a box for each car, a column for each session |
+| Official Races | Each race event in its own box: practice, qualifying and race laps, with your result |
 | Sessions | Every session; click one for every lap, a lap-time chart and where you lose time |
 | Tracks | One page per track, with a section for each car you've driven there |
 | Series | One page per official series |
@@ -47,7 +48,7 @@ change anything in the sim. Your data stays on your PC.
 
 ![Dashboard](docs/dashboard.png)
 
-![Laps by car](docs/laps.png)
+![Test drives](docs/laps.png)
 
 ![Track page](docs/track.png)
 

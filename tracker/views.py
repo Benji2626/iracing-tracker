@@ -209,6 +209,39 @@ def laps_by_car(d):
     return cols
 
 
+def is_official(s):
+    return s["session_type"].startswith("Official")
+
+
+def official_events(d):
+    """Official sessions grouped into race events (practice → qualify → race with the same car at the same
+    track, within a couple of hours), newest first."""
+    events = []
+    for s in d.sessions:
+        if not is_official(s):
+            continue
+        start = datetime.fromisoformat(s["started_at"])
+        ev = events[-1] if events else None
+        if (ev is None or ev["car"] != s["car"] or ev["track"] != s["track"] or ev["has_race"]
+                or (start - ev["last"]).total_seconds() > 2 * 3600):
+            ev = dict(car=s["car"], track=s["track"], last=start, has_race=False, ids=[])
+            events.append(ev)
+        ev["ids"].append(s["id"])
+        ev["last"] = start
+        ev["has_race"] = ev["has_race"] or s["session_type"] == "Official Race"
+    races = {r["id"]: r for r in race_rows(d)}
+    out = []
+    for ev in reversed(events):
+        sessions = [session(d, i) for i in ev["ids"]]
+        race = next((races[i] for i in ev["ids"] if i in races), None)
+        first = sessions[0]["session"]
+        out.append(dict(car=ev["car"], car_short=first["car_short"], track=ev["track"], track_short=first["track_short"],
+                        category=first["category"], series=race["series"] if race else first["series"],
+                        date=first["date"], race=race,
+                        sessions=[dict(session=x["session"], laps=x["laps"]) for x in sessions]))
+    return out
+
+
 def tracks(d):
     by_track = defaultdict(list)
     for s in d.sessions:

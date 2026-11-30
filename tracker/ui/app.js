@@ -52,7 +52,7 @@ function route() {
 async function render() {
   const { page, arg } = route();
   document.querySelectorAll("[data-nav]").forEach(a => a.classList.toggle("on",
-    a.dataset.nav === page || (a.dataset.nav === "sessions" && page === "session") ||
+    a.dataset.nav === page || (a.dataset.nav === "sessions" && page === "session") || (a.dataset.nav === "practice" && page === "laps") ||
     (a.dataset.nav === "tracks" && page === "track") || (a.dataset.nav === "series" && page === "serie")));
   const fn = pages[page] || pages.live;
   const key = page + "|" + (arg || "");
@@ -311,10 +311,22 @@ pages.session = async id => {
     <h2>Every lap</h2><div class="tbl">${lapTable(S.laps.map(l => lapRow(l)).join(""))}</div>`;
 };
 
-// ------------------------------------------------------------------ LAPS BY CAR
-pages.laps = async () => {
+// ------------------------------------------------------------------ TEST DRIVES (laps by car) + OFFICIAL RACES
+const lapCell = l => `<div class="cell ${!l.valid ? "inv" : l.record ? "rec" : l.fastest ? "fast" : ""}" title="${l.valid ? "" : esc(l.reason || "Invalid")}">
+    <span class="n">${l.lap}</span><span>${lt(l.time)}</span></div>`;
+const LEGEND = `<span style="color:var(--purple)">Purple</span> = current record · <span class="good">green</span> = fastest lap of the session ·
+    <span class="muted"><i>gray</i></span> = invalid (hover for why). Click a column's header to see that session in full.`;
+// one column of laps for a session; `top` is the first line of its header
+function sessionColumn(c, top) {
+  const s = c.session;
+  return `<div class="trackcol"><div class="track-hd" onclick="location.hash='#/session/${s.id}'" style="cursor:pointer">
+      ${top}<div class="t ${s.holds_record ? "track-rec" : "ses-best"}">${lt(s.best)}</div>
+      <div class="meta">${s.laps ? `${s.valid} of ${s.laps} valid` : "No laps"}</div></div>${c.laps.map(lapCell).join("")}</div>`;
+}
+
+pages.practice = async () => {
   const cols = await cached("laps", {});
-  if (!cols.length) return '<h1>Laps by Car</h1><div class="empty">No laps yet.</div>';
+  if (!cols.length) return '<h1>Test Drives</h1><div class="empty">No test drive laps yet.</div>';
   // group sessions: car (in the order you first drove them) → track (first visit first) → sessions
   const cars = new Map();
   for (const c of cols) {
@@ -324,26 +336,42 @@ pages.laps = async () => {
     if (!tracks.has(s.track)) tracks.set(s.track, []);
     tracks.get(s.track).push(c);
   }
-  const cell = l => `<div class="cell ${!l.valid ? "inv" : l.record ? "rec" : l.fastest ? "fast" : ""}" title="${l.valid ? "" : esc(l.reason || "Invalid")}">
-      <span class="n">${l.lap}</span><span>${lt(l.time)}</span></div>`;
   const html = [...cars.values()].map(({ s: first, tracks }) => {
     // one column per session; sessions at the same track sit together, oldest first
-    const sesCols = [...tracks.values()].flat().map(c => {
-      const s = c.session;
-      return `<div class="trackcol"><div class="track-hd" onclick="location.hash='#/session/${s.id}'" style="cursor:pointer">
-          <a href="#/track/${enc(s.track)}" onclick="event.stopPropagation()">${esc(s.track_short)}</a>
-          <div class="meta">${dshort(s.date)} · ${esc(s.type)}</div>
-          <div class="t ${s.holds_record ? "track-rec" : "ses-best"}">${lt(s.best)}</div>
-          <div class="meta">${s.valid} of ${s.laps} valid</div></div>${c.laps.map(cell).join("")}</div>`;
-    }).join("");
+    const sesCols = [...tracks.values()].flat().map(c => sessionColumn(c,
+      `<a href="#/track/${enc(c.session.track)}" onclick="event.stopPropagation()">${esc(c.session.track_short)}</a>
+       <div class="meta">${dshort(c.session.date)} · ${esc(c.session.type)}</div>`)).join("");
     const n = [...tracks.values()].flat().length;
     return `<section class="carbox ${catClass(first.category)}"><div class="carbox-hd"><span class="name">${esc(first.car)}</span>
         ${catPill(first.category)}<span class="muted" style="margin-left:auto">${n} session${n === 1 ? "" : "s"} · ${tracks.size} track${tracks.size === 1 ? "" : "s"}</span></div>
       <div class="trackcols">${sesCols}</div></section>`;
   }).join("");
-  return `<h1>Laps by Car</h1><p class="sub">A box for each car, with a column for each session.
-    <span style="color:var(--purple)">Purple</span> = current record · <span class="good">green</span> = fastest lap of the session ·
-    <span class="muted"><i>gray</i></span> = invalid (hover for why). Click a session to see it in full.</p>${html}`;
+  return `<h1>Test Drives</h1><p class="sub">Test drives and time attack: a box for each car, with a column for each session.
+    ${LEGEND}</p>${html}`;
+};
+pages.laps = pages.practice;
+
+pages.official = async () => {
+  const events = await cached("official", {});
+  if (!events.length) return '<h1>Official Races</h1><div class="empty">Your official races show up here: practice, qualifying and the race, together.</div>';
+  const html = events.map(e => {
+    const R = e.race;
+    const chips = R ? [
+      `<span class="pill ${R.outcome === "DNF" ? "invalid" : R.finished && R.finished <= 3 ? "rec" : ""}">${R.qualified ? "P" + R.qualified + " → " : ""}${finTxt(R)}${R.field_size ? " of " + R.field_size : ""}</span>`,
+      R.sof ? `<span class="pill">SoF ${int(R.sof)}</span>` : "",
+      R.incidents != null ? `<span class="pill">${R.incidents}x</span>` : "",
+      R.ir_change != null ? `<span class="pill ${R.ir_change > 0 ? "valid" : R.ir_change < 0 ? "invalid" : ""}">iR ${signed(R.ir_change, 0)}${R.ir_status === "Estimated" ? "*" : ""}</span>` : "",
+    ].join(" ") : '<span class="pill">No race</span>';
+    const cols = e.sessions.map(c => sessionColumn(c,
+      `<b>${esc(c.session.type.replace("Official ", ""))}</b><div class="meta">${esc(c.session.track_short)}</div>`)).join("");
+    return `<section class="carbox ${catClass(e.category)}"><div class="carbox-hd" style="flex-wrap:wrap">
+        <div><div class="name">${e.series ? `<a href="#/series/${enc(e.series)}" style="text-decoration:none">${esc(e.series)}</a>` : "Official session"}</div>
+          <div class="muted" style="font-size:13px">${dlong(e.date)} · ${esc(e.car)} · <a href="#/track/${enc(e.track)}">${esc(e.track)}</a></div></div>
+        <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${chips}</div></div>
+      <div class="trackcols">${cols}</div></section>`;
+  }).join("");
+  return `<h1>Official Races</h1><p class="sub">Each race event in its own box: practice, qualifying and the race, with your result.
+    ${LEGEND}</p>${html}<p class="muted" style="font-size:12px">* estimate, replaced with the real number at your next official session.</p>`;
 };
 
 // ------------------------------------------------------------------ TRACKS
