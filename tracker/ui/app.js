@@ -314,20 +314,35 @@ pages.session = async id => {
 pages.laps = async () => {
   const cols = await cached("laps", {});
   if (!cols.length) return '<h1>Laps by Car</h1><div class="empty">No laps yet.</div>';
-  const html = cols.map((c, i) => {
-    const s = c.session, prev = cols[i - 1];
-    const sameCar = prev && prev.session.car === s.car;
-    const cells = c.laps.map(l => `<div class="cell ${!l.valid ? "inv" : l.record ? "rec" : l.fastest ? "fast" : ""}" title="${l.valid ? "" : esc(l.reason || "Invalid")}">
-        <span class="n">${l.lap}</span><span>${lt(l.time)}</span></div>`).join("");
-    return `<div class="lapcol"><div class="hd" onclick="location.hash='#/session/${s.id}'">
-        <div class="car ${catClass(s.category) === "f" ? "f" : ""}" style="${sameCar ? "opacity:.55" : ""}">${esc(s.car_short)}</div>
-        <div class="meta">${esc(s.track_short)}</div><div class="meta">${dshort(s.date)} · ${esc(s.type)}</div>
-        <div class="best ${s.holds_record ? "rec" : ""}" style="${s.holds_record ? "color:var(--purple)" : ""}">${lt(s.best)}</div>
-        <div class="meta">${s.valid} of ${s.laps} valid</div></div>${cells}</div>`;
+  // group sessions: car (in the order you first drove them) → track (first visit first) → sessions
+  const cars = new Map();
+  for (const c of cols) {
+    const s = c.session;
+    if (!cars.has(s.car)) cars.set(s.car, { s, tracks: new Map() });
+    const tracks = cars.get(s.car).tracks;
+    if (!tracks.has(s.track)) tracks.set(s.track, []);
+    tracks.get(s.track).push(c);
+  }
+  const cell = l => `<div class="cell ${!l.valid ? "inv" : l.record ? "rec" : l.fastest ? "fast" : ""}" title="${l.valid ? "" : esc(l.reason || "Invalid")}">
+      <span class="n">${l.lap}</span><span>${lt(l.time)}</span></div>`;
+  const html = [...cars.values()].map(({ s: first, tracks }) => {
+    // one column per session; sessions at the same track sit together, oldest first
+    const sesCols = [...tracks.values()].flat().map(c => {
+      const s = c.session;
+      return `<div class="trackcol"><div class="track-hd" onclick="location.hash='#/session/${s.id}'" style="cursor:pointer">
+          <a href="#/track/${enc(s.track)}" onclick="event.stopPropagation()">${esc(s.track_short)}</a>
+          <div class="meta">${dshort(s.date)} · ${esc(s.type)}</div>
+          <div class="t ${s.holds_record ? "track-rec" : "ses-best"}">${lt(s.best)}</div>
+          <div class="meta">${s.valid} of ${s.laps} valid</div></div>${c.laps.map(cell).join("")}</div>`;
+    }).join("");
+    const n = [...tracks.values()].flat().length;
+    return `<section class="carbox ${catClass(first.category)}"><div class="carbox-hd"><span class="name">${esc(first.car)}</span>
+        ${catPill(first.category)}<span class="muted" style="margin-left:auto">${n} session${n === 1 ? "" : "s"} · ${tracks.size} track${tracks.size === 1 ? "" : "s"}</span></div>
+      <div class="trackcols">${sesCols}</div></section>`;
   }).join("");
-  return `<h1>Laps by Car</h1><p class="sub">One column per session, grouped by car.
+  return `<h1>Laps by Car</h1><p class="sub">A box for each car, with a column for each session.
     <span style="color:var(--purple)">Purple</span> = current record · <span class="good">green</span> = fastest lap of the session ·
-    <span class="muted"><i>gray</i></span> = invalid (hover for why).</p><div class="lapgrid">${html}</div>`;
+    <span class="muted"><i>gray</i></span> = invalid (hover for why). Click a session to see it in full.</p>${html}`;
 };
 
 // ------------------------------------------------------------------ TRACKS
