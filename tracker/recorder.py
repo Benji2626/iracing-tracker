@@ -10,7 +10,7 @@ from .ratings import estimate_irating_change, parse_license, strength_of_field
 
 # Telemetry values read every tick
 TELEMETRY = ["SessionTime", "SessionNum", "SessionState", "IsOnTrack", "IsReplayPlaying", "LapDistPct",
-             "LapLastLapTime", "PlayerTrackSurface", "OnPitRoad", "PlayerCarMyIncidentCount"]
+             "LapLastLapTime", "PlayerTrackSurface", "OnPitRoad", "PlayerCarMyIncidentCount", "PlayerCarClassPosition"]
 # Session-info sections read whenever iRacing updates them
 SESSION_INFO = ["WeekendInfo", "SessionInfo", "DriverInfo", "QualifyResultsInfo"]
 
@@ -119,8 +119,16 @@ class Recorder:
             saved = True
             info_changed = True
         state = t.get("SessionState")
-        if self.session.get("is_race") and (info_changed or state != self.session.get("state")):
-            saved |= self._update_race(t, info)
+        if self.session.get("is_race"):
+            s = self.session
+            if (t.get("PlayerCarClassPosition") or 0) > 0:
+                s["live_pos"] = t["PlayerCarClassPosition"]
+            if t.get("PlayerCarMyIncidentCount") is not None:
+                s["live_inc"] = t["PlayerCarMyIncidentCount"]
+            if (state or 0) >= CHECKERED and t.get("IsOnTrack"):
+                s["saw_checkered"] = True
+            if info_changed or state != s.get("state"):
+                saved |= self._update_race(t, info)
         self.session["state"] = state
         saved |= self._track_lap(t)
         return saved
@@ -131,12 +139,16 @@ class Recorder:
             self._finish_lap(self.pending, None)
         if self.session:
             s = self.session
+            if s.get("is_race"):
+                self._wrap_up_race()
             summary = db.session_summary(self.conn, s["id"])
             self.log(f"Session ended: {summary['laps']} laps, best {fmt_time(summary['best'])}")
             race = self.conn.execute("SELECT * FROM races WHERE session_id = ?", (s["id"],)).fetchone()
             base = dict(category=s["category"], type=s["type"], car=s["car"], car_short=s.get("car_short"),
                         track=s["track"])
             if race is not None and race["finished"] is not None:
+                self._emit("race", dict(base, **dict(race), my_best=summary["best"]))
+            elif race is not None and race["outcome"] == "DNF":
                 self._emit("race", dict(base, **dict(race), my_best=summary["best"]))
             elif summary["laps"] >= config.NOTIFY_MIN_LAPS:
                 self._emit("session", dict(base, **summary, record_before=s["record_before"]))
@@ -229,6 +241,8 @@ class Recorder:
                  and d.get("CarClassID") == my_class and d.get("UserID", 0) != -1]
         by_idx = {d["CarIdx"]: d for d in field}
         fields = dict(sof=strength_of_field([d.get("IRating") for d in field]), field_size=len(field))
+        self.session["field"] = [(d["CarIdx"], d.get("IRating") or 1350) for d in field]
+        self.session["my_idx"] = my_idx
 
         # qualifying position (QualifyResultsInfo positions are 0-based)
         for q in ((info.get("QualifyResultsInfo") or {}).get("Results") or []):
@@ -244,6 +258,7 @@ class Recorder:
             mine = next((r for r in results if r["CarIdx"] == my_idx), None)
             if mine:
                 fields["finished"] = order[my_idx]
+                fields["outcome"] = "Finished"
                 fields["incidents"] = mine.get("Incidents")
                 starters = [d for d in field if d["CarIdx"] in order]
                 ratings = [d.get("IRating") or 1350 for d in starters]
@@ -267,6 +282,35 @@ class Recorder:
                              f" | SoF {fields['sof']} | estimated iRating {change:+d}")
         db.upsert_race(self.conn, self.session["id"], **fields)
         return True
+
+    def _wrap_up_race(self):
+        """The race session is over. If iRacing never posted your result (you left right after the flag, or
+        didn't finish), fill in what's known: your last live position if you took the flag, otherwise a DNF."""
+        s = self.session
+        race = self.conn.execute("SELECT * FROM races WHERE session_id = ?", (s["id"],)).fetchone()
+        if race is None or race["finished"] is not None:
+            return
+        if not self.conn.execute("SELECT 1 FROM laps WHERE session_id = ? LIMIT 1", (s["id"],)).fetchone() \
+                and not s.get("saw_checkered"):
+            return   # never started racing (left during the formation), nothing to record
+        fields = dict(incidents=s.get("live_inc"))
+        if s.get("saw_checkered") and s.get("live_pos"):
+            fields.update(finished=s["live_pos"], outcome="Finished")
+            pos = s["live_pos"]
+            self.log(f"Race finished P{pos} (iRacing hadn't posted the full results yet)")
+        else:
+            fields["outcome"] = "DNF"
+            pos = len(s.get("field") or []) or None
+            self.log("Race not finished (left, disconnected or disqualified before the flag): recorded as DNF")
+        field, me = s.get("field") or [], s.get("my_idx")
+        if s["ir"] and pos and me is not None and any(idx == me for idx, _ in field):
+            ratings = [ir for _, ir in field]
+            me_i = next(i for i, (idx, _) in enumerate(field) if idx == me)
+            # only your own position matters to the formula; give everyone else the remaining places
+            others = iter(p for p in range(1, len(field) + 1) if p != pos)
+            positions = [pos if i == me_i else next(others) for i in range(len(field))]
+            fields["ir_after"] = s["ir"] + estimate_irating_change(ratings, positions, me_i)
+        db.upsert_race(self.conn, s["id"], **fields)
 
     # ------------------------------------------------------------------ laps
     def _reset_lap(self):

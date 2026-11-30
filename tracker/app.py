@@ -137,6 +137,9 @@ class App:
             self.tracker = None
         else:
             self.db_path = config.DB_PATH
+            conn = db.connect(self.db_path)
+            db.apply_series_names(conn, config.SERIES_NAMES)
+            conn.close()
             self.tracker = Tracker(self.db_path)
 
     # called by the server

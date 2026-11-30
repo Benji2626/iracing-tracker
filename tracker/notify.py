@@ -53,10 +53,13 @@ def _signed(v, fmt="{:+d}"):
 # ---------------------------------------------------------------- message formats
 def race_message(d):
     fin, grid = d.get("finished"), d.get("qualified")
+    dnf = fin is None and d.get("outcome") == "DNF"
     gained = (grid - fin) if fin and grid else None
-    title = f"🏁 P{fin}" + (f" of {d['field_size']}" if d.get("field_size") else "") + f"  ·  {d.get('series') or 'Official race'}"
+    shown = "DNF" if dnf else f"P{fin}"
+    title = ("🏳️ DNF" if dnf else f"🏁 P{fin}") + (f" of {d['field_size']}" if d.get("field_size") and not dnf else "") + \
+        f"  ·  {d.get('series') or 'Official race'}"
     fields = [
-        {"name": "Start → Finish", "value": (f"P{grid} → P{fin}" if grid else f"P{fin}") +
+        {"name": "Start → Finish", "value": (f"P{grid} → {shown}" if grid else shown) +
             (f"  ({_signed(gained)})" if gained is not None else ""), "inline": True},
         {"name": "Incidents", "value": f"{d.get('incidents') if d.get('incidents') is not None else '?'}x", "inline": True},
         {"name": "Strength of Field", "value": f"{d['sof']:,}" if d.get("sof") else "?", "inline": True},

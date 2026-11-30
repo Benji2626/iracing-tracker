@@ -24,6 +24,7 @@ function catClass(c) { return c === "Sports Car" ? "sc" : c === "Formula" ? "f" 
 const catPill = c => `<span class="cat cat-${catClass(c)}">${esc(c)}</span>`;
 const lic = (l, sr) => l ? `<span class="lic lic-${esc(l)}">${esc(l)}</span>${sr != null ? " " + sr.toFixed(2) : ""}` : "—";
 const catColor = (c, i = 0) => COLORS[c] || OTHER[i % OTHER.length];
+const finTxt = r => r.finished ? "P" + r.finished : r.outcome === "DNF" ? "DNF" : "—";
 const tile = (k, v, s = "", cls = "") => `<div class="tile"><div class="k">${k}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
 const enc = encodeURIComponent;
 
@@ -168,7 +169,7 @@ async function drawLive() {
   const focus = sr.focus ? `<div class="focus">Work on <b>Sector ${sr.focus.sector}</b>: on average you lose <b>${sec3(sr.focus.loss)} s</b> there compared with your best sector this session.</div>` : "";
   const race = ses.race;
   const raceTiles = race ? `<h2>Race</h2><div class="tiles">${tile("Strength of field", int(race.sof))}${tile("Field", int(race.field_size))}
-      ${tile("Qualified", race.qualified ? "P" + race.qualified : "—")}${tile("Finished", race.finished ? "P" + race.finished : "—")}
+      ${tile("Qualified", race.qualified ? "P" + race.qualified : "—")}${tile("Finished", finTxt(race))}
       ${tile("Incidents", race.incidents ?? "—")}${tile("iRating", race.ir_change != null ? signed(race.ir_change, 0) : "—", race.ir_status === "Estimated" ? "estimate" : "")}</div>` : "";
 
   const rows = [...ses.laps].reverse().map(l => lapRow(l)).join("");
@@ -260,7 +261,7 @@ function sessionTable(rows) {
     <th class="r">Best lap</th><th class="r">Theoretical</th><th class="r">Consistency</th><th>Work on</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function sessionRow(r) {
-  return `<tr class="click" onclick="location.hash='#/session/${r.id}'"><td>${dlong(r.date)}</td><td>${esc(r.type)}${r.finished ? ` · P${r.finished}` : ""}</td>
+  return `<tr class="click" onclick="location.hash='#/session/${r.id}'"><td>${dlong(r.date)}</td><td>${esc(r.type)}${r.finished || r.outcome === "DNF" ? " · " + finTxt(r) : ""}</td>
     <td>${catPill(r.category)} ${esc(r.car_short)}</td><td>${esc(r.track_short)}</td><td class="r">${r.laps}</td><td class="r">${pct(r.valid_pct)}</td>
     <td class="r t ${r.holds_record ? "rec" : ""}">${lt(r.best)}${r.holds_record ? " ★" : ""}</td><td class="r t">${lt(r.theoretical)}</td>
     <td class="r t">${r.consistency != null ? "± " + sec3(r.consistency) : "—"}</td>
@@ -286,18 +287,18 @@ pages.session = async id => {
       values: S.laps.map(l => l.time),
       pointColors: S.laps.map(l => !l.valid ? "#5b6577" : l.record ? "#b26bff" : l.fastest ? "#2fd36b" : null) }],
     { fmt: v => lt(v) });
-  const loss = s.sector_loss ? barChart(["Sector 1", "Sector 2", "Sector 3"], [{ name: "Avg time lost", color: "#f08a24",
+  const loss = s.focus ? barChart(["Sector 1", "Sector 2", "Sector 3"], [{ name: "Avg time lost", color: "#f08a24",
     colors: s.sector_loss.map((v, i) => s.focus && s.focus.sector === i + 1 ? "#f08a24" : "#7a5226"), values: s.sector_loss }],
-    { fmt: v => v.toFixed(3) + " s" }) : '<div class="muted">Needs sector times.</div>';
+    { fmt: v => v.toFixed(3) + " s" }) : '<div class="muted">Needs at least two valid laps with sector times.</div>';
   const R = S.race;
-  const race = R ? `<h2>Race result</h2><div class="tiles">${tile("Finished", R.finished ? "P" + R.finished : "—", R.qualified ? "started P" + R.qualified : "")}
+  const race = R ? `<h2>Race result</h2><div class="tiles">${tile("Finished", finTxt(R), R.qualified ? "started P" + R.qualified : "")}
       ${tile("Places gained", R.gained != null ? signed(R.gained, 0) : "—")}${tile("Strength of field", int(R.sof), R.field_size ? R.field_size + " cars" : "")}
       ${tile("Incidents", R.incidents ?? "—")}${tile("iRating", R.ir_after ? int(R.ir_after) : "—", R.ir_change != null ? signed(R.ir_change, 0) + (R.ir_status === "Estimated" ? " (estimate)" : "") : "")}
       ${tile("Safety Rating", R.sr_after != null ? R.sr_after.toFixed(2) : R.sr_before != null ? R.sr_before.toFixed(2) : "—", R.sr_after != null && R.sr_before != null ? signed(R.sr_after - R.sr_before, 2) : "")}</div>
-      <div class="panel" style="margin-top:12px"><h3>Race's fastest lap</h3>
+      ${R.fastest_time ? `<div class="panel" style="margin-top:12px"><h3>Race's fastest lap</h3>
       <div style="font-size:18px"><span class="t ${R.fastest_is_me ? "rec" : ""}" style="font-weight:700">${lt(R.fastest_time)}</span>
         by <b>${esc(R.fastest_is_me ? "you!" : R.fastest_by || "—")}</b> ${R.fastest_is_me ? "" : `<span class="muted">· ${lic(R.fastest_lic, R.fastest_sr)} · iRating ${int(R.fastest_ir)}</span>`}</div>
-      ${R.gap != null && !R.fastest_is_me ? `<div class="muted" style="margin-top:4px">Your best was ${lt(R.my_best)}, ${signed(R.gap)} s off.</div>` : ""}</div>` : "";
+      ${R.gap != null && !R.fastest_is_me ? `<div class="muted" style="margin-top:4px">Your best was ${lt(R.my_best)}, ${signed(R.gap)} s off.</div>` : ""}</div>` : ""}` : "";
   return `<div class="crumbs"><a href="#/sessions">Sessions</a> › <a href="#/track/${enc(s.track)}">${esc(s.track_short)}</a></div>
     <h1>${esc(s.car)}</h1><p class="sub">${catPill(s.category)} ${esc(s.type)} at ${esc(s.track)} · ${dlong(s.started_at)}${s.series ? " · " + esc(s.series) : ""}</p>
     <div class="tiles">${tile("Best lap", lt(s.best), s.holds_record ? "★ current record" : "", "t")}${tile("Theoretical best", lt(s.theoretical), "", "t")}
@@ -364,9 +365,9 @@ pages.track = async name => {
     const chart = lineChart(labels, [
       { name: "Valid lap", color: catColor(c.category), values: c.lap_series.map(p => p.time), dots: c.lap_series.length <= 60 },
       { name: "5-lap average", color: "#f5c542", values: c.lap_series.map(p => p.avg), dashed: true, dots: false }], { fmt: v => lt(v) });
-    const loss = c.sector_loss ? barChart(["Sector 1", "Sector 2", "Sector 3"], [{ name: "Avg time lost", color: "#f08a24",
+    const loss = c.focus ? barChart(["Sector 1", "Sector 2", "Sector 3"], [{ name: "Avg time lost", color: "#f08a24",
       colors: c.sector_loss.map((v, i) => c.focus && c.focus.sector === i + 1 ? "#f08a24" : "#7a5226"), values: c.sector_loss }],
-      { fmt: v => v.toFixed(3) + " s" }) : '<div class="muted">Needs sector times.</div>';
+      { fmt: v => v.toFixed(3) + " s" }) : '<div class="muted">Needs at least two valid laps with sector times.</div>';
     return `<div class="car-head ${catClass(c.category) === "f" ? "f" : ""}"><span class="name">${esc(c.car)}</span>${catPill(c.category)}</div>
       <div class="tiles">${tile("Record", lt(c.record), "", "t")}${tile("Theoretical best", lt(c.theoretical), "best sectors ever", "t")}
         ${tile("Laps", c.laps)}${tile("Valid", pct(c.valid_pct))}${tile("Sessions", c.sessions.length)}
@@ -405,7 +406,7 @@ pages.serie = async name => {
     { name: "Finished", color: catColor(S.category), values: races.map(r => r.finished) }],
     { fmt: v => Number.isInteger(v) ? "P" + v : "" });
   const rows = S.races.map(r => `<tr class="click" onclick="location.hash='#/session/${r.id}'"><td>${dlong(r.date)}</td><td>${esc(r.track_short || r.track)}</td>
-      <td>${esc(r.car)}</td><td class="r">${int(r.sof)}</td><td class="r">${r.qualified ? "P" + r.qualified : "—"}</td><td class="r">${r.finished ? "P" + r.finished : "—"}</td>
+      <td>${esc(r.car)}</td><td class="r">${int(r.sof)}</td><td class="r">${r.qualified ? "P" + r.qualified : "—"}</td><td class="r">${finTxt(r)}</td>
       <td class="r ${r.gained > 0 ? "good" : r.gained < 0 ? "bad" : ""}">${r.gained != null ? signed(r.gained, 0) : "—"}</td><td class="r">${r.incidents ?? "—"}</td>
       <td class="r ${r.ir_change > 0 ? "good" : r.ir_change < 0 ? "bad" : ""}">${r.ir_change != null ? signed(r.ir_change, 0) : "—"}${r.ir_status === "Estimated" ? "*" : ""}</td>
       <td class="r t">${lt(r.my_best)}</td><td class="r t">${lt(r.fastest_time)}</td><td>${esc(r.fastest_is_me ? "You" : r.fastest_by || "—")}</td>
@@ -418,7 +419,7 @@ pages.serie = async name => {
     <h2>Races</h2><div class="tbl"><table><thead><tr><th>Date</th><th>Track</th><th>Car</th><th class="r">SoF</th><th class="r">Qualified</th>
       <th class="r">Finished</th><th class="r">Gained</th><th class="r">Inc</th><th class="r">iRating</th><th class="r">Your best</th>
       <th class="r">Fastest lap</th><th>By</th><th class="r">Gap</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="muted" style="font-size:12px">* estimate, replaced with the real number when you join your next session.</p>`;
+    <p class="muted" style="font-size:12px">* estimate, replaced with the real number at your next official session.</p>`;
 };
 
 // ------------------------------------------------------------------ RECORDS

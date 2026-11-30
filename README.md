@@ -122,6 +122,8 @@ Anyone who has the link can post to that channel, so don't share it. Turn indivi
 
 - iRacing doesn't report your real ratings in test drives, so your license, SR and iRating appear after your first
   official session.
+- If you leave, disconnect or get disqualified before the flag, the race is recorded as a DNF (iRacing doesn't say
+  which), with the iRating estimate as if you finished last.
 - The iRating estimate uses the community formula, so it can be a few points off until the real number arrives.
 - Sectors are thirds of the lap, not iRacing's official sector splits.
 - Road racing is what's been tested. Ovals, dirt and multi-class races haven't been tried yet.

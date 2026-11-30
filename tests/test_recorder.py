@@ -36,7 +36,8 @@ class Sim:
     def frame(self):
         t = dict(SessionTime=self.time, SessionNum=0, SessionState=self.state, IsOnTrack=True, IsReplayPlaying=False,
                  LapDistPct=self.pct, LapLastLapTime=self.last_lap_time, PlayerTrackSurface=0 if self.off else 3,
-                 OnPitRoad=False, PlayerCarMyIncidentCount=self.incidents)
+                 OnPitRoad=False, PlayerCarMyIncidentCount=self.incidents,
+                 PlayerCarClassPosition=getattr(self, "pos", 0))
         self.rec.tick(t, self.info, self.changed)
         self.changed = False
 
@@ -180,6 +181,44 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual((race["ir_after"], race["sr_after"], race["ir_status"]), (1281, 2.74, "Actual"))
         kind, rating = self.events[-1]
         self.assertEqual((kind, rating["ir"], rating["ir_before"], rating["estimate"]), ("rating", 1281, 1250, expected_ir))
+
+    def _race_until_lap_two(self, drivers):
+        info = make_info(official=True, session_type="Race", event_type="Race", drivers=drivers, session_id=700,
+                         qual=[dict(Position=5, ClassPosition=5, CarIdx=0)])
+        sim = Sim(self.rec, info, pct=0.97, state=4)
+        sim.pos = 4
+        sim.drive(3.0, 88.0)
+        sim.lap(88.0, off_track=True, incident=4)
+        sim.incidents += 4                               # 8x so far
+        sim.drive(6.0, 88.0)
+        return sim
+
+    def test_race_left_before_the_flag_is_a_dnf(self):
+        drivers = [driver(0, "Me", 1250, "R 2.62")] + [driver(i, f"D{i}", 1300 + i * 10, "R 3.0") for i in range(1, 6)]
+        self._race_until_lap_two(drivers)
+        self.rec.close()                                 # disqualified / disconnected: no results ever arrive
+        race = dict(self.conn.execute("SELECT * FROM races").fetchone())
+        self.assertEqual((race["outcome"], race["finished"], race["incidents"], race["qualified"]), ("DNF", None, 8, 6))
+        ratings = [1250] + [1300 + i * 10 for i in range(1, 6)]
+        self.assertEqual(race["ir_after"], 1250 + estimate_irating_change(ratings, [6, 1, 2, 3, 4, 5], 0))
+        kind, result = self.events[-1]
+        self.assertEqual((kind, result["outcome"]), ("race", "DNF"))
+        # the real rating at the next official session replaces the DNF estimate too
+        new_info = make_info(official=True, session_type="Practice", event_type="Race", session_id=701,
+                             drivers=[driver(0, "Me", 1201, "R 2.40")])
+        Sim(self.rec, new_info, pct=0.5).drive(1.0, 88.0)
+        race = dict(self.conn.execute("SELECT * FROM races").fetchone())
+        self.assertEqual((race["ir_after"], race["ir_status"]), (1201, "Actual"))
+
+    def test_race_left_right_after_the_flag_uses_the_live_position(self):
+        drivers = [driver(0, "Me", 1250, "R 2.62")] + [driver(i, f"D{i}", 1300, "R 3.0") for i in range(1, 6)]
+        sim = self._race_until_lap_two(drivers)
+        sim.state, sim.pos = 5, 3                        # checkered flag, crossed the line in P3
+        sim.drive(1.0, 88.0)
+        self.rec.close()                                 # left before iRacing posted the results
+        race = dict(self.conn.execute("SELECT * FROM races").fetchone())
+        self.assertEqual((race["outcome"], race["finished"], race["incidents"]), ("Finished", 3, 8))
+        self.assertIsNotNone(race["ir_after"])
 
     def test_live_snapshot_for_the_app(self):
         info = make_info(official=False, session_type="Offline Testing", event_type="Test",

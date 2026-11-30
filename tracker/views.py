@@ -76,7 +76,7 @@ def session_row(d, s):
     return dict(id=s["id"], started_at=s["started_at"], date=day(s["started_at"]), type=s["session_type"],
                 category=s["category"], car=s["car"], car_short=s["car_short"] or s["car"], track=s["track"],
                 track_short=s["track_short"] or s["track"], series=s["series"], holds_record=holds_record,
-                finished=race["finished"] if race else None, **st)
+                finished=race["finished"] if race else None, outcome=race["outcome"] if race else None, **st)
 
 
 def ratings(d):
@@ -114,6 +114,7 @@ def race_rows(d, series=None):
         rows.append(dict(id=s["id"], date=day(s["started_at"]), series=r["series"] or s["series"] or "Unknown series",
                          category=s["category"], car=s["car"], track=s["track"], track_short=s["track_short"],
                          sof=r["sof"], field_size=r["field_size"], qualified=r["qualified"], finished=r["finished"],
+                         outcome=r["outcome"], done=r["finished"] is not None or r["outcome"] == "DNF",
                          gained=(r["qualified"] - r["finished"]) if r["qualified"] and r["finished"] else None,
                          incidents=r["incidents"], ir_before=r["ir_before"], ir_after=r["ir_after"],
                          ir_change=(r["ir_after"] - r["ir_before"]) if r["ir_after"] and r["ir_before"] else None,
@@ -137,7 +138,7 @@ def dashboard(d):
     cats = [c for c in MAIN_CATEGORIES] + sorted({s["category"] for s in d.sessions} - set(MAIN_CATEGORIES))
     cards = []
     for cat in cats:
-        rr = [r for r in races if r["category"] == cat and r["finished"]]
+        rr = [r for r in races if r["category"] == cat and r["done"]]
         if cat not in MAIN_CATEGORIES and cat not in cur and not rr:
             continue
         c = cur.get(cat, {})
@@ -157,7 +158,7 @@ def dashboard(d):
         totals=dict(laps=len(all_laps), valid_pct=(valid / len(all_laps)) if all_laps else None,
                     sessions=len(d.sessions), records_broken=sum(d.broken.values()), combos=len(d.records),
                     practice=sum(1 for s in d.sessions if s["session_type"] in ("Test Drive", "Time Attack")),
-                    races=len([r for r in races if r["finished"]])),
+                    races=len([r for r in races if r["done"]])),
         recent=list(reversed(rows))[:8],
         ir_history={k: v for k, v in history.items()},
         laps_per_day=[dict(date=dd, **per_day[dd]) for dd in days],
@@ -261,9 +262,9 @@ def series_list(d):
         by[r["series"]].append(r)
     out = []
     for name, rr in by.items():
-        done = [r for r in rr if r["finished"]]
+        done = [r for r in rr if r["done"]]
         out.append(dict(series=name, category=rr[0]["category"], races=len(done),
-                        best_finish=min((r["finished"] for r in done), default=None),
+                        best_finish=min((r["finished"] for r in done if r["finished"]), default=None),
                         ir_change=sum(r["ir_change"] or 0 for r in done), last=rr[-1]["date"]))
     return sorted(out, key=lambda s: s["last"], reverse=True)
 
@@ -272,9 +273,9 @@ def series(d, name):
     rr = race_rows(d, series=name)
     if not rr:
         return None
-    done = [r for r in rr if r["finished"]]
+    done = [r for r in rr if r["done"]]
     return dict(series=name, category=rr[0]["category"], races=list(reversed(rr)),
-                totals=dict(races=len(done), best_finish=min((r["finished"] for r in done), default=None),
+                totals=dict(races=len(done), best_finish=min((r["finished"] for r in done if r["finished"]), default=None),
                             avg_finish=_avg(r["finished"] for r in done), avg_sof=_avg(r["sof"] for r in done),
                             ir_change=sum(r["ir_change"] or 0 for r in done),
                             avg_incidents=_avg(r["incidents"] for r in done)))

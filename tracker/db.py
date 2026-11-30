@@ -51,13 +51,14 @@ CREATE TABLE IF NOT EXISTS races (
     fastest_lic  TEXT,
     fastest_sr   REAL,
     fastest_ir   INTEGER,
-    fastest_is_me INTEGER DEFAULT 0
+    fastest_is_me INTEGER DEFAULT 0,
+    outcome      TEXT                    -- Finished / DNF (left, disconnected or disqualified before the flag)
 );
 """
 
 RACE_FIELDS = ["series", "sof", "field_size", "qualified", "finished", "incidents", "ir_before", "ir_after",
                "ir_status", "lic", "sr_before", "sr_after", "fastest_time", "fastest_by", "fastest_lic",
-               "fastest_sr", "fastest_ir", "fastest_is_me"]
+               "fastest_sr", "fastest_ir", "fastest_is_me", "outcome"]
 
 
 def connect(path):
@@ -67,10 +68,23 @@ def connect(path):
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # columns added after the first version
+    if "outcome" not in {r[1] for r in conn.execute("PRAGMA table_info(races)")}:
+        conn.execute("ALTER TABLE races ADD COLUMN outcome TEXT")
+        conn.execute("UPDATE races SET outcome = 'Finished' WHERE finished IS NOT NULL")
     # Test drives report placeholder ratings (iRating 1, "R 0.01"), which older versions saved as real ones.
     conn.execute("UPDATE sessions SET ir_start = NULL, lic_start = NULL, sr_start = NULL WHERE ir_start <= 1")
     conn.commit()
     return conn
+
+
+def apply_series_names(conn, names):
+    """Use the names from SERIES_NAMES for races already saved under a series number."""
+    for series_id, name in names.items():
+        conn.execute("UPDATE sessions SET series = ? WHERE series_id = ? AND series IS NOT ?", (name, series_id, name))
+        conn.execute("UPDATE races SET series = ? WHERE series IS NOT ? AND session_id IN "
+                     "(SELECT id FROM sessions WHERE series_id = ?)", (name, name, series_id))
+    conn.commit()
 
 
 def start_session(conn, *, category, session_type, car, track, car_short=None, track_short=None, series=None,
@@ -119,7 +133,7 @@ def confirm_latest_estimate(conn, category, ir, lic, sr):
     row = conn.execute(
         "SELECT r.session_id, r.ir_after, r.ir_before, r.sr_before, r.series, s.car, s.track"
         " FROM races r JOIN sessions s ON s.id = r.session_id"
-        " WHERE s.category = ? AND r.ir_status = 'Estimated' AND r.finished IS NOT NULL"
+        " WHERE s.category = ? AND r.ir_status = 'Estimated' AND (r.finished IS NOT NULL OR r.outcome = 'DNF')"
         " ORDER BY s.started_at DESC LIMIT 1", (category,)).fetchone()
     if row is None:
         return None

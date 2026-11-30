@@ -36,4 +36,6 @@ NOTIFY_MIN_LAPS = 3              # don't send summaries for sessions shorter tha
 # iRacing's live data has a series number but not always its name. Add names here as you race:
 #   SERIES_NAMES = {231: "Toyota GR86 Cup", 74: "Rookie Formula Vee"}
 # The number is shown in the tracker window when a race starts.
-SERIES_NAMES = {}
+SERIES_NAMES = {
+    139: "Mazda MX-5 Cup",
+}

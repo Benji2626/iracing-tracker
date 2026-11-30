@@ -865,7 +865,6 @@ def build(data, path, banner=None):
     chart_top = jump_row + 2 + (len(items) + 3) // 4
 
     # ---------------------------------------------------------------- dashboard charts
-    from . import config
     limit = config.DASHBOARD_CHART_ITEMS
     H = chart_top + 3 * 17 + 3          # chart data lives below the charts
     ws.cell(row=H, column=1, value="Chart data (fills in automatically)").font = f(bold=True, size=10, color="5F6B7A")
