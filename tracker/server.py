@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 from . import db, views
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
+PORT = 47821
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".ico": "image/x-icon",
          ".png": "image/png"}
@@ -22,7 +23,12 @@ class AppServer:
     def __init__(self, app):
         self.app = app
         self.token = secrets.token_urlsafe(24)
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        # A fixed port keeps the window's address the same between runs, so it remembers things like folded
+        # boxes; if something else is using it, any free port works too.
+        try:
+            self.httpd = ThreadingHTTPServer(("127.0.0.1", PORT), self._handler())
+        except OSError:
+            self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}/?t={self.token}"

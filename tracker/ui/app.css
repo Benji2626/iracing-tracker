@@ -145,6 +145,14 @@ td.secbest { color: var(--green); }
   margin-bottom: 18px; overflow: hidden; }
 .carbox.f { border-top-color: var(--red); }
 .carbox.o { border-top-color: #94a3b8; }
+.carbox[data-fold] .carbox-hd { cursor: pointer; user-select: none; }
+.carbox[data-fold] .carbox-hd:hover { background: #151d2b; }
+.chev { color: var(--muted); font-size: 13px; width: 14px; display: inline-block; transition: transform .15s; }
+.carbox.folded .chev { transform: rotate(-90deg); }
+.carbox.folded .trackcols { display: none; }
+.carbox.folded .carbox-hd { border-bottom: 0; }
+.fold-summary { display: none; gap: 18px; flex-wrap: wrap; padding: 0 16px 12px 40px; font-size: 13px; color: var(--muted); }
+.carbox.folded .fold-summary { display: flex; }
 .carbox-hd { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .carbox-hd .name { font-size: 17px; font-weight: 700; }
 .trackcols { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }

@@ -324,6 +324,35 @@ function sessionColumn(c, top) {
       <div class="meta">${s.laps ? `${s.valid} of ${s.laps} valid` : "No laps"}</div></div>${c.laps.map(lapCell).join("")}</div>`;
 }
 
+// Boxes you can fold up by clicking their header. Which ones are folded is remembered on this PC.
+const folded = new Set((() => { try { return JSON.parse(localStorage.getItem("folded") || "[]"); } catch (e) { return []; } })());
+function saveFolded() { try { localStorage.setItem("folded", JSON.stringify([...folded])); } catch (e) { } }
+function foldBox(key, cls, head, summary, body) {
+  return `<section class="carbox ${cls} ${folded.has(key) ? "folded" : ""}" data-fold="${esc(key)}">
+    <div class="carbox-hd" title="Click to fold or unfold"><span class="chev">▾</span>${head}</div>${summary}
+    <div class="trackcols">${body}</div></section>`;
+}
+const foldButtons = () => `<div class="chips"><button class="chip" data-fold-all="1">Collapse all</button>
+  <button class="chip" data-fold-all="0">Expand all</button></div>`;
+main.addEventListener("click", e => {
+  const all = e.target.closest("[data-fold-all]");
+  if (all) {
+    main.querySelectorAll("[data-fold]").forEach(box => {
+      const fold = all.dataset.foldAll === "1";
+      box.classList.toggle("folded", fold);
+      fold ? folded.add(box.dataset.fold) : folded.delete(box.dataset.fold);
+    });
+    return saveFolded();
+  }
+  const hd = e.target.closest(".carbox-hd");
+  if (!hd || e.target.closest("a")) return;            // links in the header still work
+  const box = hd.closest("[data-fold]");
+  if (!box) return;
+  const key = box.dataset.fold;
+  box.classList.toggle("folded") ? folded.add(key) : folded.delete(key);
+  saveFolded();
+});
+
 pages.practice = async () => {
   const cols = await cached("laps", {});
   if (!cols.length) return '<h1>Test Drives</h1><div class="empty">No test drive laps yet.</div>';
@@ -342,12 +371,18 @@ pages.practice = async () => {
       `<a href="#/track/${enc(c.session.track)}" onclick="event.stopPropagation()">${esc(c.session.track_short)}</a>
        <div class="meta">${dshort(c.session.date)} · ${esc(c.session.type)}</div>`)).join("");
     const n = [...tracks.values()].flat().length;
-    return `<section class="carbox ${catClass(first.category)}"><div class="carbox-hd"><span class="name">${esc(first.car)}</span>
-        ${catPill(first.category)}<span class="muted" style="margin-left:auto">${n} session${n === 1 ? "" : "s"} · ${tracks.size} track${tracks.size === 1 ? "" : "s"}</span></div>
-      <div class="trackcols">${sesCols}</div></section>`;
+    // shown when the box is folded: your record at each track with this car
+    const recs = [...tracks.values()].map(list => {
+      const rec = list.flatMap(c => c.laps).find(l => l.record);
+      return rec ? `<span>${esc(list[0].session.track_short)} <b class="t rec-text">${lt(rec.time)}</b></span>` : "";
+    }).filter(Boolean).join("");
+    return foldBox("car:" + first.car, catClass(first.category),
+      `<span class="name">${esc(first.car)}</span>${catPill(first.category)}
+       <span class="muted" style="margin-left:auto">${n} session${n === 1 ? "" : "s"} · ${tracks.size} track${tracks.size === 1 ? "" : "s"}</span>`,
+      recs ? `<div class="fold-summary">${recs}</div>` : "", sesCols);
   }).join("");
   return `<h1>Test Drives</h1><p class="sub">Test drives and time attack: a box for each car, with a column for each session.
-    ${LEGEND}</p>${html}`;
+    ${LEGEND}</p>${foldButtons()}${html}`;
 };
 pages.laps = pages.practice;
 
@@ -364,14 +399,13 @@ pages.official = async () => {
     ].join(" ") : '<span class="pill">No race</span>';
     const cols = e.sessions.map(c => sessionColumn(c,
       `<b>${esc(c.session.type.replace("Official ", ""))}</b><div class="meta">${esc(c.session.track_short)}</div>`)).join("");
-    return `<section class="carbox ${catClass(e.category)}"><div class="carbox-hd" style="flex-wrap:wrap">
-        <div><div class="name">${e.series ? `<a href="#/series/${enc(e.series)}" style="text-decoration:none">${esc(e.series)}</a>` : "Official session"}</div>
-          <div class="muted" style="font-size:13px">${dlong(e.date)} · ${esc(e.car)} · <a href="#/track/${enc(e.track)}">${esc(e.track)}</a></div></div>
-        <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${chips}</div></div>
-      <div class="trackcols">${cols}</div></section>`;
+    return foldBox(`race:${e.date}|${e.car}|${e.track}|${e.sessions[0].session.id}`, catClass(e.category),
+      `<div><div class="name">${e.series ? `<a href="#/series/${enc(e.series)}" style="text-decoration:none">${esc(e.series)}</a>` : "Official session"}</div>
+         <div class="muted" style="font-size:13px">${dlong(e.date)} · ${esc(e.car)} · <a href="#/track/${enc(e.track)}">${esc(e.track)}</a></div></div>
+       <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${chips}</div>`, "", cols);
   }).join("");
   return `<h1>Official Races</h1><p class="sub">Each race event in its own box: practice, qualifying and the race, with your result.
-    ${LEGEND}</p>${html}<p class="muted" style="font-size:12px">* estimate, replaced with the real number at your next official session.</p>`;
+    ${LEGEND}</p>${foldButtons()}${html}<p class="muted" style="font-size:12px">* estimate, replaced with the real number at your next official session.</p>`;
 };
 
 // ------------------------------------------------------------------ TRACKS
