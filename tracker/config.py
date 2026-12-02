@@ -38,4 +38,5 @@ NOTIFY_MIN_LAPS = 3              # don't send summaries for sessions shorter tha
 # The number is shown in the tracker window when a race starts.
 SERIES_NAMES = {
     139: "Mazda MX-5 Cup",
+    514: "Toyota GR86 Cup",
 }
