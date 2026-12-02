@@ -72,6 +72,12 @@ def connect(path):
     if "outcome" not in {r[1] for r in conn.execute("PRAGMA table_info(races)")}:
         conn.execute("ALTER TABLE races ADD COLUMN outcome TEXT")
         conn.execute("UPDATE races SET outcome = 'Finished' WHERE finished IS NOT NULL")
+    # Older versions saved short track names like "Grand Prix Grand Prix" (the layout twice)
+    for sid, track, short in conn.execute("SELECT id, track, track_short FROM sessions").fetchall():
+        words = (short or "").split()
+        half = len(words) // 2
+        if words and len(words) % 2 == 0 and words[:half] == words[half:]:
+            conn.execute("UPDATE sessions SET track_short = ? WHERE id = ?", (track.replace(" - ", " "), sid))
     # Test drives report placeholder ratings (iRating 1, "R 0.01"), which older versions saved as real ones.
     conn.execute("UPDATE sessions SET ir_start = NULL, lic_start = NULL, sr_start = NULL WHERE ir_start <= 1")
     conn.commit()

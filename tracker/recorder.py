@@ -174,8 +174,12 @@ class Recorder:
     @staticmethod
     def _track_names(wi):
         name, cfg = wi.get("TrackDisplayName", "Unknown track"), (wi.get("TrackConfigName") or "").strip()
-        short = wi.get("TrackDisplayShortName") or name
-        return (f"{name} - {cfg}" if cfg else name), (f"{short} {cfg}" if cfg else short)
+        short = (wi.get("TrackDisplayShortName") or "").strip() or name
+        if cfg and short.lower() == cfg.lower():
+            short = name          # some tracks' short name is just the layout ("Grand Prix")
+        if cfg and cfg.lower() not in short.lower():
+            short = f"{short} {cfg}"
+        return (f"{name} - {cfg}" if cfg else name), short
 
     def _session_key(self, t, info, me):
         wi = info["WeekendInfo"]

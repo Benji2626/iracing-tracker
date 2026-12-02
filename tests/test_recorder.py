@@ -262,6 +262,17 @@ class HelperTests(unittest.TestCase):
         self.assertGreater(win, 60)
         self.assertLess(last, -60)
 
+    def test_track_names(self):
+        names = Recorder._track_names
+        self.assertEqual(names(dict(TrackDisplayName="Lime Rock Park", TrackDisplayShortName="Grand Prix",
+                                    TrackConfigName="Grand Prix")),
+                         ("Lime Rock Park - Grand Prix", "Lime Rock Park Grand Prix"))
+        self.assertEqual(names(dict(TrackDisplayName="Virginia International Raceway", TrackDisplayShortName="Virginia",
+                                    TrackConfigName="North")),
+                         ("Virginia International Raceway - North", "Virginia North"))
+        self.assertEqual(names(dict(TrackDisplayName="Tsukuba Circuit", TrackDisplayShortName="Tsukuba 2k Full",
+                                    TrackConfigName="2k Full")), ("Tsukuba Circuit - 2k Full", "Tsukuba 2k Full"))
+
     def test_labels_and_categories(self):
         self.assertEqual(session_label("Offline Testing", "Test", False), "Test Drive")
         self.assertEqual(session_label("Race", "Race", True), "Official Race")
