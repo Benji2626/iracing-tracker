@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Baron Lap Lab</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
@@ -10,23 +11,55 @@
 <body>
 <div class="shell">
   <nav class="side">
-    <div class="brand">
+    <a class="brand" href="#/live" title="Baron Lap Lab">
       <img src="icon.svg" alt="" class="brand-icon">
-      <div><div class="brand-baron">BARON</div><div class="brand-lab">Lap Lab</div></div>
-    </div>
-    <a href="#/live" data-nav="live"><span class="ico">◉</span>Live</a>
-    <a href="#/dashboard" data-nav="dashboard"><span class="ico">▦</span>Dashboard</a>
-    <a href="#/practice" data-nav="practice"><span class="ico">≡</span>Test Drives</a>
-    <a href="#/official" data-nav="official"><span class="ico">🏁</span>Official Races</a>
-    <a href="#/sessions" data-nav="sessions"><span class="ico">◷</span>Sessions</a>
-    <a href="#/tracks" data-nav="tracks"><span class="ico">⌁</span>Tracks</a>
-    <a href="#/series" data-nav="series"><span class="ico">⚑</span>Series</a>
-    <a href="#/records" data-nav="records"><span class="ico">★</span>Records</a>
-    <a href="#/log" data-nav="log"><span class="ico">›_</span>Log</a>
+      <div class="brand-text"><div class="brand-baron">BARON</div><div class="brand-lab">LAP LAB</div></div>
+    </a>
+
+    <div class="nav-label">Drive</div>
+    <a class="nav" href="#/live" data-nav="live" title="Live">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
+      <span class="lbl">Live</span><span class="live-dot"></span></a>
+
+    <div class="nav-label">History</div>
+    <a class="nav" href="#/dashboard" data-nav="dashboard" title="Dashboard">
+      <svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="9" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="15.5" width="7" height="5" rx="2"/></svg>
+      <span class="lbl">Dashboard</span></a>
+    <a class="nav" href="#/practice" data-nav="practice" title="Test Drives">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="m3.6 10.6 6 .9M14.4 11.5l6-.9M12 14.5v6"/></svg>
+      <span class="lbl">Test Drives</span></a>
+    <a class="nav" href="#/official" data-nav="official" title="Official Races">
+      <svg class="i" viewBox="0 0 24 24"><path d="M5 21V4.5"/><path d="M5 4.5c4-2 7 2 11 0v8c-4 2-7-2-11 0"/></svg>
+      <span class="lbl">Official Races</span></a>
+    <a class="nav" href="#/sessions" data-nav="sessions" title="Sessions">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5v-4M9.5 2.5h5M19 6.5 17.5 8"/></svg>
+      <span class="lbl">Sessions</span></a>
+    <a class="nav" href="#/tracks" data-nav="tracks" title="Tracks">
+      <svg class="i" viewBox="0 0 24 24"><path d="M7.5 18.5H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h8.5"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="4.5" r="2"/></svg>
+      <span class="lbl">Tracks</span></a>
+    <a class="nav" href="#/series" data-nav="series" title="Series">
+      <svg class="i" viewBox="0 0 24 24"><path d="M7.5 4.5h9V9a4.5 4.5 0 0 1-9 0Z"/><path d="M7.5 6.5H5a2.5 2.5 0 0 0 2.6 3.4M16.5 6.5H19a2.5 2.5 0 0 1-2.6 3.4M12 13.5V17M8.5 20.5h7M9.5 17h5"/></svg>
+      <span class="lbl">Series</span></a>
+    <a class="nav" href="#/records" data-nav="records" title="Records">
+      <svg class="i" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9Z"/></svg>
+      <span class="lbl">Records</span></a>
+
+    <div class="nav-label">App</div>
+    <a class="nav" href="#/log" data-nav="log" title="Log">
+      <svg class="i" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5"/></svg>
+      <span class="lbl">Log</span></a>
+
     <div class="side-bottom">
-      <div class="status" id="status"><span class="dot"></span><span class="status-text">Starting…</span></div>
-      <button class="btn" id="export">Export to Excel</button>
-      <button class="btn ghost" id="quit">Quit</button>
+      <div class="status-card" id="status">
+        <span class="dot"></span>
+        <div class="status-body"><div class="status-text">Starting…</div><div class="status-sub">&nbsp;</div></div>
+      </div>
+      <button class="btn primary" id="export" title="Export to Excel">
+        <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5v10m0 0-4-4m4 4 4-4"/><path d="M4.5 15v2.5A2.5 2.5 0 0 0 7 20h10a2.5 2.5 0 0 0 2.5-2.5V15"/></svg>
+        <span class="lbl">Export to Excel</span></button>
+      <button class="btn ghost" id="quit" title="Quit">
+        <svg class="i" viewBox="0 0 24 24"><path d="M12 3.5V11"/><path d="M6.7 6.9a7.5 7.5 0 1 0 10.6 0"/></svg>
+        <span class="lbl">Quit</span></button>
     </div>
   </nav>
   <main id="main"></main>

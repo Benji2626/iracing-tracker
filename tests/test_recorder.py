@@ -232,6 +232,7 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(live["lap"]["number"], 2)
         self.assertAlmostEqual(live["lap"]["elapsed"], 27.5, delta=0.1)   # each lap() ends 0.5 s past the line
         self.assertEqual(len(live["lap"]["sectors"]), 1)          # past the first third only
+        self.assertAlmostEqual(live["pct"], 27.5 / 60, delta=0.01)
         self.assertIsNone(live["lap"]["invalid"])
         self.assertAlmostEqual(live["last_lap"]["time"], 60.0, delta=0.02)
         self.assertTrue(live["last_lap"]["valid"] and live["last_lap"]["session_best"])

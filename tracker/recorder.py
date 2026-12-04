@@ -100,7 +100,8 @@ class Recorder:
                                  laps=s["lap_no"], best=s["best"], record=s["record"],
                                  record_before=s["record_before"]),
                     lap=lap, last_lap=self.last_lap, on_track=bool(t.get("IsOnTrack")),
-                    on_pit_road=bool(t.get("OnPitRoad")))
+                    on_pit_road=bool(t.get("OnPitRoad")),
+                    pct=round(self.last_pct, 4) if self.last_pct is not None else None)   # how far round the lap
 
     def tick(self, t, info, info_changed=False):
         """Process one telemetry snapshot. Returns True if anything was saved."""

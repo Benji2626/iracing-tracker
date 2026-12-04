@@ -3,6 +3,7 @@ page's questions about your data. Every data request must carry a secret token t
 address, so other web pages open on this PC can't read your data."""
 import json
 import secrets
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,6 +18,18 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".png": "image/png"}
 
 
+class _Server(ThreadingHTTPServer):
+    """Claims its port for itself. (Python's web server normally sets SO_REUSEADDR, which on Windows lets a
+    second program bind the same port and receive some of its requests.)"""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class AppServer:
     """`app` must provide: db_path, live(), log_lines(), export_excel(), quit(), touch()."""
 
@@ -26,10 +39,9 @@ class AppServer:
         # A fixed port keeps the window's address the same between runs, so it remembers things like folded
         # boxes; if something else is using it, any free port works too.
         try:
-            self.httpd = ThreadingHTTPServer(("127.0.0.1", PORT), self._handler())
+            self.httpd = _Server(("127.0.0.1", PORT), self._handler())
         except OSError:
-            self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
-        self.httpd.daemon_threads = True
+            self.httpd = _Server(("127.0.0.1", 0), self._handler())
         self.port = self.httpd.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}/?t={self.token}"
 
@@ -38,6 +50,7 @@ class AppServer:
 
     def stop(self):
         self.httpd.shutdown()
+        self.httpd.server_close()
 
     # ------------------------------------------------------------------ requests
     def _handler(self):
