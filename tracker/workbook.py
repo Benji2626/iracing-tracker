@@ -21,6 +21,9 @@ SHEET_COLOR = {"Dashboard": NAVY, "Laps": "0F766E", "All Laps": "0F766E", "Sessi
 CAT = {  # category: (header color, light fill, text color)
     "Sports Car": ("1D4ED8", "DBEAFE", "1E3A8A"),
     "Formula": ("DC2626", "FEE2E2", "991B1B"),
+    "Oval": ("0F766E", "CCFBF1", "134E4A"),
+    "Dirt Road": ("C2410C", "FFEDD5", "7C2D12"),
+    "Dirt Oval": ("A16207", "FEF3C7", "713F12"),
 }
 OTHER_CAT = ("475569", "E2E8F0", "1E293B")
 MAIN_CATEGORIES = ["Sports Car", "Formula"]

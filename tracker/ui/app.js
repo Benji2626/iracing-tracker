@@ -4,7 +4,7 @@
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const $ = (s, root = document) => root.querySelector(s);
 const main = $("#main");
-const COLORS = { "Sports Car": "#4c8dff", "Formula": "#ff5a64" };
+const COLORS = { "Sports Car": "#4c8dff", "Formula": "#ff5a64", "Oval": "#2dd4bf", "Dirt Road": "#ff9533", "Dirt Oval": "#e3b341" };
 const OTHER = ["#2dd4bf", "#ff9533", "#a78bfa", "#94a3b8"];
 const C = { purple: "#b57bff", green: "#3ddc84", dim: "#5a6475", orange: "#ff9533", orangeDim: "#a8672f",
   yellow: "#f7c548", slate: "#64748b", teal: "#2dd4bf", red: "#ff5a64" };
@@ -49,7 +49,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dshort = iso => { if (!iso) return "—"; const [, m, d] = iso.slice(0, 10).split("-"); return `${MONTHS[+m - 1]} ${+d}`; };
 const dlong = iso => { if (!iso) return "—"; const [y, m, d] = iso.slice(0, 10).split("-"); return `${MONTHS[+m - 1]} ${+d}, ${y}`; };
-const catClass = c => c === "Sports Car" ? "sc" : c === "Formula" ? "f" : "o";
+const CAT_CLASS = { "Sports Car": "sc", "Formula": "f", "Oval": "ov", "Dirt Road": "dr", "Dirt Oval": "do" };
+const catClass = c => CAT_CLASS[c] || "o";
 const acc = c => "acc-" + catClass(c);
 const catColor = (c, i = 0) => COLORS[c] || OTHER[i % OTHER.length];
 const catPill = c => `<span class="cat ${acc(c)}">${esc(c)}</span>`;
@@ -650,6 +651,44 @@ pages.serie = async name => {
       <th class="r">Finished</th><th class="r">Gained</th><th class="r">Inc</th><th class="r">iRating</th><th class="r">Your best</th>
       <th class="r">Fastest lap</th><th>By</th><th class="r">Gap</th></tr></thead><tbody>${rows}</tbody></table></div>` +
     (S.races.some(r => r.ir_status === "Estimated") ? ESTIMATE_NOTE : "");
+};
+
+// ------------------------------------------------------------------ CAREER
+pages.career = async () => {
+  const A = await all(), K = A.career, T = K.totals;
+  const hd = header({ title: "Career", sub: "Everything you've done in iRacing, across all five license categories." });
+  if (!T.sessions) return hd + empty("Your career starts with your first session", "Drive anything and it shows up here.", "flag");
+  const rows = K.categories.map(c => `<tr class="${c.sessions ? "" : "inv"}"><td>${catPill(c.category)}</td>
+    <td class="r num">${c.sessions}</td><td class="r num">${int(c.laps)}</td><td class="r num">${c.starts}</td>
+    <td class="r num ${c.wins ? "good" : ""}">${c.wins}</td><td class="r num">${c.podiums}</td><td class="r num">${c.top5}</td>
+    <td class="r num">${c.poles}</td><td class="r num ${c.dnfs ? "bad" : ""}">${c.dnfs}</td>
+    <td class="r num">${c.avg_start != null ? "P" + c.avg_start : "—"}</td><td class="r num">${c.avg_finish != null ? "P" + c.avg_finish : "—"}</td>
+    <td class="r num">${c.avg_incidents ?? "—"}</td><td>${c.lic ? lic(c.lic, c.sr) : '<span class="dim">—</span>'}</td>
+    <td class="r num">${int(c.ir)}</td><td class="r num">${int(c.peak_ir)}</td>
+    <td class="r num ${tone(c.ir_change)}">${c.starts ? signed(c.ir_change, 0) : "—"}</td></tr>`).join("");
+  // iRating over time: one line per category on a shared timeline (each line holds its last value)
+  const cats = Object.keys(K.ir_history).filter(c => K.ir_history[c].length);
+  const dates = [...new Set(cats.flatMap(c => K.ir_history[c].map(p => p.date)))].sort();
+  const series = cats.map((c, i) => {
+    let last = null;
+    const by = {};
+    K.ir_history[c].forEach(p => { by[p.date] = p.value; });
+    return { name: c, color: catColor(c, i), values: dates.map(dt => (last = by[dt] ?? last)) };
+  });
+  const irChart = dates.length > 1 ? lineChart(dates.map(dshort), series, { fmt: v => Math.round(v).toLocaleString(), axis: v => Math.round(v), area: false, legend: true })
+    : chartNote("Shows once you have ratings from at least two sessions.");
+  const miles = K.milestones.map(m => `<li class="mile"><span class="mile-date">${dlong(m.date)}</span>
+    <span class="mile-dot"></span><span><b>${esc(m.title)}</b><span class="muted"> · ${esc(m.detail)}</span></span></li>`).join("");
+  return hd +
+    `<div class="tiles">${tile("Official starts", T.starts)}${tile("Wins", T.wins, "", T.wins ? "green" : "")}${tile("Podiums", T.podiums, "", T.podiums ? "purple" : "")}
+      ${tile("Top 5", T.top5)}${tile("Poles", T.poles)}${tile("DNFs", T.dnfs, "", T.dnfs ? "red" : "")}
+      ${tile("Sessions", int(T.sessions))}${tile("Laps", int(T.laps))}</div>` +
+    secHd("By category") + `<div class="tbl"><table><thead><tr><th>Category</th><th class="r">Sessions</th><th class="r">Laps</th>
+      <th class="r">Starts</th><th class="r">Wins</th><th class="r">Podiums</th><th class="r">Top 5</th><th class="r">Poles</th><th class="r">DNF</th>
+      <th class="r">Avg start</th><th class="r">Avg finish</th><th class="r">Avg inc</th><th>License</th><th class="r">iRating</th>
+      <th class="r">Peak</th><th class="r">iR from races</th></tr></thead><tbody>${rows}</tbody></table></div>` +
+    `<div class="grid-2">${panel("iRating over time", irChart, "every category")}
+      ${panel("Milestones", miles ? `<ol class="miles">${miles}</ol>` : chartNote("Your milestones show up here."), "newest first")}</div>`;
 };
 
 // ------------------------------------------------------------------ RECORDS

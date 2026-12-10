@@ -67,6 +67,9 @@ button { font: inherit; color: inherit; }
 .small { font-size: 12px; }
 .acc-sc { --accent: var(--blue); --accent-bg: var(--blue-bg); --accent-text: #9cc0ff; }
 .acc-f { --accent: var(--red); --accent-bg: var(--red-bg); --accent-text: #ffa3a9; }
+.acc-ov { --accent: #2dd4bf; --accent-bg: rgba(45, 212, 191, .13); --accent-text: #8ef0de; }
+.acc-dr { --accent: #ff9533; --accent-bg: rgba(255, 149, 51, .13); --accent-text: #ffc28a; }
+.acc-do { --accent: #e3b341; --accent-bg: rgba(227, 179, 65, .13); --accent-text: #f3d68c; }
 .acc-o { --accent: #94a3b8; --accent-bg: rgba(148, 163, 184, .14); --accent-text: #cbd5e1; }
 
 /* ------------------------------------------------------------------ shell + sidebar */
@@ -327,6 +330,13 @@ td.lapn { width: 1%; color: var(--muted); }
 .cell.rec .t { color: var(--purple); font-weight: 700; }
 .cell.fast { background: var(--green-bg); box-shadow: inset 2px 0 0 var(--green); }
 .cell.fast .t { color: var(--green); font-weight: 700; }
+
+/* career milestones */
+.miles { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; max-height: 300px; overflow: auto; }
+.mile { display: grid; grid-template-columns: 104px 14px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.mile:last-child { border-bottom: 0; }
+.mile-date { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mile-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand-2); box-shadow: 0 0 0 3px rgba(230, 57, 70, .15); }
 
 /* race result extras */
 .fastest { display: flex; align-items: center; gap: 16px; margin-top: 14px; padding: 16px 18px; }

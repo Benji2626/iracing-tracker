@@ -27,7 +27,7 @@ to Excel and send your results to your phone through Discord.
   Rating before and after. Your new iRating is estimated as soon as the race ends, then replaced with the real
   number at your next official session. The race's fastest lap is recorded too, with the license, SR and iRating
   of whoever set it.
-- **Sports Car and Formula** are tracked separately, each with its own license, iRating and SR.
+- **All five iRacing categories** are tracked separately: Sports Car, Formula, Oval, Dirt Road and Dirt Oval, each with its own license, iRating and SR.
 
 It only reads iRacing's live telemetry (the same data overlays use). It doesn't log in to your iRacing account or
 change anything in the sim. Your data stays on your PC.
@@ -38,6 +38,7 @@ change anything in the sim. Your data stays on your PC.
 |---|---|
 | Live | The timing screen while you drive, plus every lap of the current session |
 | Dashboard | Ratings for each category, practice totals, charts, recent sessions |
+| Career | Career totals (starts, wins, podiums, top 5s, poles, DNFs), stats per category, iRating over time and milestones |
 | Test Drives | Test drive and time attack laps: a box for each car, a column for each session |
 | Official Races | Each race event in its own box: practice, qualifying and race laps, with your result |
 | Sessions | Every session; click one for every lap, a lap-time chart and where you lose time |

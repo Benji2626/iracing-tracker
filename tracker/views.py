@@ -6,7 +6,7 @@ from statistics import mean, pstdev
 
 from . import config, db
 
-MAIN_CATEGORIES = ["Sports Car", "Formula"]
+MAIN_CATEGORIES = ["Sports Car", "Formula", "Oval", "Dirt Road", "Dirt Oval"]   # iRacing's five license categories
 
 
 # ---------------------------------------------------------------------------- helpers
@@ -326,8 +326,57 @@ def records(d):
     return sorted(out, key=lambda r: r["date"], reverse=True)
 
 
+def career(d):
+    """Career totals, stats per category, iRating history and milestones."""
+    races = [r for r in race_rows(d) if r["done"]]
+    cur, history = ratings(d)
+    present = {s["category"] for s in d.sessions}
+    cats = MAIN_CATEGORIES + sorted(present - set(MAIN_CATEGORIES))
+    rows = []
+    for cat in cats:
+        rr = [r for r in races if r["category"] == cat]
+        fin = [r["finished"] for r in rr if r["finished"]]
+        ss = [s for s in d.sessions if s["category"] == cat]
+        c = cur.get(cat, {})
+        rows.append(dict(
+            category=cat, sessions=len(ss), laps=sum(len(d.laps[s["id"]]) for s in ss), starts=len(rr),
+            wins=sum(f == 1 for f in fin), podiums=sum(f <= 3 for f in fin), top5=sum(f <= 5 for f in fin),
+            poles=sum(r["qualified"] == 1 for r in rr), dnfs=sum(r["outcome"] == "DNF" for r in rr),
+            avg_start=_avg(r["qualified"] for r in rr), avg_finish=_avg(fin), avg_incidents=_avg(r["incidents"] for r in rr),
+            ir=c.get("ir"), lic=c.get("lic"), sr=c.get("sr"),
+            peak_ir=max((p["value"] for p in history.get(cat, [])), default=None),
+            ir_change=sum(r["ir_change"] or 0 for r in rr)))
+    keys = ("sessions", "laps", "starts", "wins", "podiums", "top5", "poles", "dnfs")
+    totals = {k: sum(r[k] for r in rows) for k in keys}
+
+    milestones = []
+
+    def add(when, title, detail):
+        milestones.append(dict(date=when, title=title, detail=detail))
+
+    if d.sessions:
+        s = d.sessions[0]
+        add(day(s["started_at"]), "First session", f'{s["car"]} at {s["track"]}')
+    for cat in cats:
+        ss = [s for s in d.sessions if s["category"] == cat]
+        if ss and cat != (d.sessions[0]["category"] if d.sessions else None):
+            add(day(ss[0]["started_at"]), f"First {cat} session", f'{ss[0]["car"]} at {ss[0]["track"]}')
+    if races:
+        add(races[0]["date"], "First official race", f'{races[0]["series"]} at {races[0]["track"]}')
+    for limit, title in ((10, "First top 10"), (5, "First top 5"), (3, "First podium"), (1, "First win")):
+        r = next((r for r in races if r["finished"] and r["finished"] <= limit), None)
+        if r:
+            add(r["date"], title, f'P{r["finished"]} in {r["series"]} at {r["track"]}')
+    for cat, pts in history.items():
+        if len(pts) > 1:
+            best = max(pts, key=lambda p: p["value"])
+            add(best["date"], f"Peak {cat} iRating", f'{best["value"]:,}')
+    milestones.sort(key=lambda m: m["date"], reverse=True)
+    return dict(categories=rows, totals=totals, ir_history=history, milestones=milestones)
+
+
 def everything(conn):
     """All the history pages at once (the app caches this and asks again only when something changes)."""
     d = load(conn)
     return dict(dashboard=dashboard(d), sessions=sessions(d), tracks=tracks(d), series=series_list(d),
-                records=records(d), generated=datetime.now().isoformat(timespec="seconds"))
+                records=records(d), career=career(d), generated=datetime.now().isoformat(timespec="seconds"))

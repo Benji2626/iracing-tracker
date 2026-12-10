@@ -12,7 +12,7 @@ import urllib.request
 from . import config
 from .recorder import fmt_time
 
-COLORS = {"Sports Car": 0x1D4ED8, "Formula": 0xDC2626}
+COLORS = {"Sports Car": 0x1D4ED8, "Formula": 0xDC2626, "Oval": 0x0F766E, "Dirt Road": 0xC2410C, "Dirt Oval": 0xA16207}
 RECORD_PURPLE = 0x7E22CE
 GOLD = 0xF59E0B
 GREEN = 0x16A34A
