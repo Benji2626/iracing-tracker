@@ -104,14 +104,22 @@ def ratings(d):
     return cur, history
 
 
-def race_rows(d, series=None):
+def race_kind(s):
+    """"Official", "Career" or "AI" for a race session (from its type, e.g. "Career Race")."""
+    return s["session_type"].split(" ")[0] if s["session_type"].split(" ")[0] in ("Career", "AI") else "Official"
+
+
+def race_rows(d, series=None, kind="Official"):
+    """Your races of one kind (None = every kind), oldest first."""
     rows = []
     for s in d.sessions:
         r = d.races.get(s["id"])
         if not r or (series is not None and (r["series"] or s["series"]) != series):
             continue
+        if kind is not None and race_kind(s) != kind:
+            continue
         best = stats(d.laps[s["id"]])["best"]
-        rows.append(dict(id=s["id"], date=day(s["started_at"]), series=r["series"] or s["series"] or "Unknown series",
+        rows.append(dict(id=s["id"], kind=race_kind(s), date=day(s["started_at"]), series=r["series"] or s["series"] or "Unknown series",
                          category=s["category"], car=s["car"], track=s["track"], track_short=s["track_short"],
                          sof=r["sof"], field_size=r["field_size"], qualified=r["qualified"], finished=r["finished"],
                          outcome=r["outcome"], done=r["finished"] is not None or r["outcome"] == "DNF",
@@ -189,7 +197,7 @@ def session(d, sid):
                              best_sector=[bool(l["valid"]) and v is not None and v == b for v, b in
                                           zip((l["s1"], l["s2"], l["s3"]), bs)],
                              gap=round(l["time"] - best, 3) if best is not None else None))
-    race = next((r for r in race_rows(d) if r["id"] == sid), None)
+    race = next((r for r in race_rows(d, kind=None) if r["id"] == sid), None)
     return dict(session=row, laps=out_laps, race=race, record=d.records.get(key),
                 rating=dict(ir=s["ir_start"], lic=s["lic_start"], sr=s["sr_start"]))
 
@@ -209,16 +217,20 @@ def laps_by_car(d):
     return cols
 
 
-def is_official(s):
-    return s["session_type"].startswith("Official")
+RACE_MODES = ("Official", "Career", "AI")
 
 
-def official_events(d):
-    """Official sessions grouped into race events (practice → qualify → race with the same car at the same
+def is_practice(s):
+    """Test drives, time attacks and other sessions on your own (not official, career or AI race weekends)."""
+    return s["session_type"].split(" ")[0] not in RACE_MODES
+
+
+def official_events(d, mode="Official"):
+    """Sessions of one mode grouped into race events (practice → qualify → race with the same car at the same
     track, within a couple of hours), newest first."""
     events = []
     for s in d.sessions:
-        if not is_official(s):
+        if s["session_type"].split(" ")[0] != mode:
             continue
         start = datetime.fromisoformat(s["started_at"])
         ev = events[-1] if events else None
@@ -228,8 +240,8 @@ def official_events(d):
             events.append(ev)
         ev["ids"].append(s["id"])
         ev["last"] = start
-        ev["has_race"] = ev["has_race"] or s["session_type"] == "Official Race"
-    races = {r["id"]: r for r in race_rows(d)}
+        ev["has_race"] = ev["has_race"] or s["session_type"] == f"{mode} Race"
+    races = {r["id"]: r for r in race_rows(d, kind=None)}
     out = []
     for ev in reversed(events):
         sessions = [session(d, i) for i in ev["ids"]]
@@ -237,7 +249,7 @@ def official_events(d):
         first = sessions[0]["session"]
         out.append(dict(car=ev["car"], car_short=first["car_short"], track=ev["track"], track_short=first["track_short"],
                         category=first["category"], series=race["series"] if race else first["series"],
-                        date=first["date"], race=race,
+                        date=first["date"], race=race, mode=mode,
                         sessions=[dict(session=x["session"], laps=x["laps"]) for x in sessions]))
     return out
 
@@ -375,8 +387,33 @@ def career(d):
     return dict(categories=rows, totals=totals, ir_history=history, milestones=milestones)
 
 
+def _results(rr):
+    fin = [r["finished"] for r in rr if r["finished"]]
+    return dict(starts=len(rr), wins=sum(f == 1 for f in fin), podiums=sum(f <= 3 for f in fin),
+                top5=sum(f <= 5 for f in fin), poles=sum(r["qualified"] == 1 for r in rr),
+                dnfs=sum(r["outcome"] == "DNF" for r in rr), avg_start=_avg(r["qualified"] for r in rr),
+                avg_finish=_avg(fin), avg_incidents=_avg(r["incidents"] for r in rr))
+
+
+def career_mode(d):
+    """iRacing's single-player Career Mode (and other races against AI): results per championship, and every
+    race weekend in its own box."""
+    out = {}
+    for mode in ("Career", "AI"):
+        rr = [r for r in race_rows(d, kind=mode) if r["done"]]
+        by = defaultdict(list)
+        for r in rr:
+            by[r["series"]].append(r)
+        champs = [dict(series=name, category=x[0]["category"], car=x[0]["car"], last=x[-1]["date"],
+                       best_finish=min((r["finished"] for r in x if r["finished"]), default=None), **_results(x))
+                  for name, x in by.items()]
+        champs.sort(key=lambda c: c["last"], reverse=True)
+        out[mode.lower()] = dict(totals=_results(rr), championships=champs, events=official_events(d, mode))
+    return out
+
+
 def everything(conn):
     """All the history pages at once (the app caches this and asks again only when something changes)."""
     d = load(conn)
     return dict(dashboard=dashboard(d), sessions=sessions(d), tracks=tracks(d), series=series_list(d),
-                records=records(d), career=career(d), generated=datetime.now().isoformat(timespec="seconds"))
+                records=records(d), career=career(d), career_mode=career_mode(d), generated=datetime.now().isoformat(timespec="seconds"))

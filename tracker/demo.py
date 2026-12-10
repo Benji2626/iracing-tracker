@@ -22,6 +22,11 @@ CATEGORY = {CAT7: "Sports Car", CLIO: "Sports Car", GT3: "Sports Car", MX5: "Spo
 RATING = {"Sports Car": (636, "D", 2.71), "Formula": (1250, "R", 2.62), "Oval": (1350, "D", 3.05),
           "Dirt Oval": (1350, "R", 2.48), "Dirt Road": (1350, "R", 2.50)}
 SERIES = {VEE: "Rookie Formula Vee", DSS: "Rookie Dirt Street Stock"}
+CAREER = "Sports Car Ladder: MX-5 Rookie Championship"
+CAREER_RACES = [dict(field_size=20, qualified=4, finished=2, incidents=2, fastest_time=59.402, fastest_by="AI driver",
+                     fastest_is_me=0),
+                dict(field_size=20, qualified=1, finished=1, incidents=0, fastest_time=78.311, fastest_by="You",
+                     fastest_is_me=1)]
 SESSIONS = [  # start time, type, car, track, laps, starting pace (s), seconds gained over the session
     (datetime(2026, 11, 3, 19, 0), "Test Drive", CAT7, LRP, 50, 62.4, 1.6),
     (datetime(2026, 11, 5, 20, 0), "Test Drive", CLIO, SPA, 25, 174.8, 3.2),
@@ -34,6 +39,10 @@ SESSIONS = [  # start time, type, car, track, laps, starting pace (s), seconds g
     (datetime(2026, 11, 13, 19, 0), "Test Drive", LMS, LAN, 30, 17.9, 0.4),
     (datetime(2026, 11, 14, 20, 0), "Official Race", DSS, USA, 20, 21.6, 0.5),
     (datetime(2026, 11, 15, 18, 30), "Test Drive", PRO2, WHP, 12, 52.4, 1.1),
+    (datetime(2026, 12, 6, 19, 0), "Career Practice", MX5, LRP, 6, 60.3, 0.4),
+    (datetime(2026, 12, 6, 19, 20), "Career Qualify", MX5, LRP, 2, 59.6, 0.1),
+    (datetime(2026, 12, 6, 19, 30), "Career Race", MX5, LRP, 12, 59.9, 0.3),
+    (datetime(2026, 12, 7, 18, 0), "Career Race", MX5, SUM, 10, 78.8, 0.3),
 ]
 RACES = {  # results for the official races above
     VEE: dict(sof=1214, field_size=18, qualified=11, finished=7, incidents=2, ir_before=1250, ir_after=1281,
@@ -47,23 +56,27 @@ RACES = {  # results for the official races above
 
 def fill(conn):
     rng = random.Random(7)
+    career_results = iter(CAREER_RACES)
     for started, typ, car, trk, n, base, gain in SESSIONS:
         cat = CATEGORY[car]
         ir, lic, sr = RATING[cat]
+        career = typ.startswith("Career")
         sid = db.start_session(conn, category=cat, session_type=typ, car=car, car_short=SHORT[car], track=trk,
-                               track_short=SHORT[trk], series=SERIES.get(car),
+                               track_short=SHORT[trk], series=CAREER if career else SERIES.get(car),
                                ir_start=ir, lic_start=lic, sr_start=sr, started_at=started)
         scale = base / 97.0
         for lap in range(1, n + 1):
             t = base - gain * (1 - math.exp(-lap / max(n / 3, 1))) + rng.gauss(0, 0.25 * scale)
             if rng.random() < 0.12:
                 t += rng.uniform(0.8, 2.0) * scale
-            if typ == "Official Race" and lap == 1:
+            if typ.endswith("Race") and lap == 1:
                 t += 3.2 * scale
             reason = None
             if rng.random() < 0.12 and lap > 1:
                 reason = rng.choice(["Off track", "Loss of control", "Contact"])
             secs = [round(t * p + rng.gauss(0, 0.08 * scale), 3) for p in SPLITS[trk]]
             db.add_lap(conn, sid, lap, round(sum(secs), 3), *secs, reason is None, reason)
+        if typ == "Career Race":
+            db.upsert_race(conn, sid, series=CAREER, outcome="Finished", **next(career_results))
         if typ == "Official Race":
             db.upsert_race(conn, sid, series=SERIES[car], ir_status="Actual", lic=lic, outcome="Finished", **RACES[car])

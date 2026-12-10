@@ -220,6 +220,37 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual((race["outcome"], race["finished"], race["incidents"]), ("Finished", 3, 8))
         self.assertIsNotNone(race["ir_after"])
 
+    def _ai_race(self, event_type, session_id):
+        ai = [dict(driver(i, f"AI {i}", 0, "R 0.00"), CarIsAI=1) for i in range(1, 4)]
+        drivers = [driver(0, "Me", 1250, "R 2.62")] + ai
+        info = make_info(official=False, session_type="Race", event_type=event_type, drivers=drivers,
+                         session_id=session_id, qual=[dict(Position=0, ClassPosition=0, CarIdx=0)])
+        sim = Sim(self.rec, info, pct=0.97, state=4)
+        sim.drive(95.0, 88.0)
+        results = [dict(Position=1, CarIdx=0, Incidents=1, FastestTime=87.5),
+                   dict(Position=2, CarIdx=1, Incidents=0, FastestTime=87.9)]
+        sim.info = make_info(official=False, session_type="Race", event_type=event_type, drivers=drivers,
+                             session_id=session_id, results=results, qual=[dict(Position=0, ClassPosition=0, CarIdx=0)])
+        sim.state, sim.changed = 5, True
+        sim.drive(1.0, 88.0)
+        self.rec.close()
+        s = self.conn.execute("SELECT * FROM sessions ORDER BY id DESC").fetchone()
+        race = self.conn.execute("SELECT * FROM races WHERE session_id = ?", (s["id"],)).fetchone()
+        return s, race
+
+    def test_career_mode_race_is_recorded_without_ratings(self):
+        s, race = self._ai_race("Career", 800)
+        self.assertEqual(s["session_type"], "Career Race")
+        self.assertEqual((race["qualified"], race["finished"], race["outcome"]), (1, 1, "Finished"))
+        self.assertEqual((race["sof"], race["ir_before"], race["ir_after"], race["ir_status"]), (None, None, None, None))
+        self.assertEqual(self.events[-1][0], "race")
+
+    def test_other_race_against_ai(self):
+        s, race = self._ai_race("Race", 801)
+        self.assertEqual(s["session_type"], "AI Race")
+        self.assertEqual(race["finished"], 1)
+        self.assertIsNone(race["ir_after"])
+
     def test_live_snapshot_for_the_app(self):
         info = make_info(official=False, session_type="Offline Testing", event_type="Test",
                          drivers=[driver(0, "Me", 1250, "R 2.62")])

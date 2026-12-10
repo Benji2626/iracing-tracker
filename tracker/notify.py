@@ -57,13 +57,14 @@ def race_message(d):
     gained = (grid - fin) if fin and grid else None
     shown = "DNF" if dnf else f"P{fin}"
     title = ("🏳️ DNF" if dnf else f"🏁 P{fin}") + (f" of {d['field_size']}" if d.get("field_size") and not dnf else "") + \
-        f"  ·  {d.get('series') or 'Official race'}"
+        f"  ·  {d.get('series') or d.get('type') or 'Official race'}"
     fields = [
         {"name": "Start → Finish", "value": (f"P{grid} → {shown}" if grid else shown) +
             (f"  ({_signed(gained)})" if gained is not None else ""), "inline": True},
         {"name": "Incidents", "value": f"{d.get('incidents') if d.get('incidents') is not None else '?'}x", "inline": True},
-        {"name": "Strength of Field", "value": f"{d['sof']:,}" if d.get("sof") else "?", "inline": True},
     ]
+    if d.get("sof") or str(d.get("type") or "").startswith("Official"):
+        fields.append({"name": "Strength of Field", "value": f"{d['sof']:,}" if d.get("sof") else "?", "inline": True})
     if d.get("ir_before") and d.get("ir_after"):
         change = d["ir_after"] - d["ir_before"]
         fields.append({"name": "iRating (estimate)", "value": f"{d['ir_before']:,} → ~{d['ir_after']:,}  ({change:+d})",

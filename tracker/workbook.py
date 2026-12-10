@@ -121,7 +121,8 @@ def _prepare(data):
     for key in combos:
         records.setdefault(key, None)
 
-    races = [dict(r, s=smap[r["session_id"]]) for r in data["races"] if r["session_id"] in smap]
+    races = [dict(r, s=smap[r["session_id"]]) for r in data["races"]   # official races only (career/AI races have no ratings)
+             if r["session_id"] in smap and smap[r["session_id"]]["session_type"].startswith("Official")]
     return sessions, smap, laps, records, record_date, combos, races, records_broken
 
 

@@ -546,7 +546,12 @@ pages.official = async () => {
   const hd = header({ title: "Official Races", sub: "Each race event in its own box: practice, qualifying and the race, with your result.",
     actions: events.length ? FOLD_BUTTONS : "" });
   if (!events.length) return hd + empty("No official races yet", "Your official races show up here: practice, qualifying and the race, together.", "flag");
-  const html = events.map(e => {
+  return hd + KEY + eventBoxes(events) + (events.some(e => e.race && e.race.ir_status === "Estimated") ? ESTIMATE_NOTE : "");
+};
+
+// race weekends (official, career or AI), one fold box each
+function eventBoxes(events) {
+  return events.map(e => {
     const R = e.race;
     const chips = R ? [
       `<span class="pill ${R.outcome === "DNF" ? "invalid" : R.finished && R.finished <= 3 ? "rec" : ""}">` +
@@ -560,14 +565,42 @@ pages.official = async () => {
     const driven = e.sessions.filter(c => c.session.laps || !/Practice/.test(c.session.type));
     const skipped = driven.length ? e.sessions.length - driven.length : 0;
     const columns = (driven.length ? driven : e.sessions).map(c => sessionColumn(c,
-      `<b>${esc(c.session.type.replace("Official ", ""))}</b><div class="meta">${esc(c.session.track_short)}</div>`)).join("");
+      `<b>${esc(c.session.type.replace(/^(Official|Career|AI) /, ""))}</b><div class="meta">${esc(c.session.track_short)}</div>`)).join("");
     return foldBox(`race:${e.date}|${e.car}|${e.track}|${e.sessions[0].session.id}`, acc(e.category),
-      `<div><div class="name">${e.series ? `<a href="#/series/${enc(e.series)}">${esc(e.series)}</a>` : "Official session"}</div>
+      `<div><div class="name">${e.series ? (e.mode === "Official" ? `<a href="#/series/${enc(e.series)}">${esc(e.series)}</a>` : esc(e.series)) : esc(e.mode + " session")}</div>
         <div class="sub-line">${dlong(e.date)} · ${esc(e.car)} · <a href="#/track/${enc(e.track)}">${esc(e.track)}</a>
           ${skipped ? ` · ${plural(skipped, "practice session")} with no laps not shown` : ""}</div></div>
        <div class="meta-r">${chips}</div>`, "", columns);
   }).join("");
-  return hd + KEY + html + (events.some(e => e.race && e.race.ir_status === "Estimated") ? ESTIMATE_NOTE : "");
+}
+
+// ------------------------------------------------------------------ CAREER MODE
+pages.careermode = async () => {
+  const A = await all(), M = A.career_mode;
+  const anyAI = M.ai.events.length;
+  const hd = header({ title: "Career Mode", sub: "iRacing's single-player Career Mode: your championships and every race weekend against the AI." +
+    " These races don't change your iRating or Safety Rating, so they're kept out of your official stats.",
+    actions: M.career.events.length || anyAI ? FOLD_BUTTONS : "" });
+  const block = (m, title) => {
+    const T = m.totals;
+    const champs = m.championships.map(c => `<tr><td><b>${esc(c.series)}</b><div class="muted small">${esc(c.car)}</div></td>
+      <td>${catPill(c.category)}</td><td class="r num">${c.starts}</td><td class="r num ${c.wins ? "good" : ""}">${c.wins}</td>
+      <td class="r num">${c.podiums}</td><td class="r num">${c.top5}</td><td class="r num">${c.poles}</td>
+      <td class="r num ${c.dnfs ? "bad" : ""}">${c.dnfs}</td><td class="r num">${c.best_finish ? "P" + c.best_finish : "—"}</td>
+      <td class="r num">${c.avg_finish != null ? "P" + c.avg_finish : "—"}</td><td class="r num">${c.avg_incidents ?? "—"}</td></tr>`).join("");
+    return (title ? secHd(title) : "") +
+      `<div class="tiles">${tile("Starts", T.starts)}${tile("Wins", T.wins, "", T.wins ? "green" : "")}${tile("Podiums", T.podiums, "", T.podiums ? "purple" : "")}
+        ${tile("Top 5", T.top5)}${tile("Poles", T.poles)}${tile("DNFs", T.dnfs, "", T.dnfs ? "red" : "")}</div>` +
+      (champs ? secHd("Championships") + `<div class="tbl"><table><thead><tr><th>Championship</th><th>Category</th><th class="r">Starts</th>
+        <th class="r">Wins</th><th class="r">Podiums</th><th class="r">Top 5</th><th class="r">Poles</th><th class="r">DNF</th>
+        <th class="r">Best</th><th class="r">Avg finish</th><th class="r">Avg inc</th></tr></thead>
+        <tbody>${champs}</tbody></table></div>` : "") +
+      secHd("Race weekends") + KEY + eventBoxes(m.events);
+  };
+  if (!M.career.events.length && !anyAI)
+    return hd + empty("No Career Mode races yet", "Start a Career Mode race in iRacing and it shows up here, with practice, qualifying and the race together.", "flag");
+  return hd + (M.career.events.length ? block(M.career, "") : empty("No Career Mode races yet", "Your Career Mode races show up here.", "flag")) +
+    (anyAI ? block(M.ai, "Other races against the AI") : "");
 };
 
 // ------------------------------------------------------------------ TRACKS

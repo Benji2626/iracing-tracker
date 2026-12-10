@@ -30,6 +30,16 @@ class ViewTests(unittest.TestCase):
             self.assertIn(t, titles)
         self.assertNotIn("First win", titles)
 
+    def test_career_mode_kept_apart_from_official_stats(self):
+        m = views.career_mode(self.d)["career"]
+        self.assertEqual((m["totals"]["starts"], m["totals"]["wins"], m["totals"]["podiums"]), (2, 1, 2))
+        self.assertEqual(len(m["championships"]), 1)
+        self.assertEqual(len(m["events"]), 2)
+        self.assertEqual([len(e["sessions"]) for e in m["events"]], [1, 3])   # newest first; practice, qualify, race
+        self.assertEqual(views.career(self.d)["totals"]["starts"], 2)          # official races only
+        self.assertTrue(all(e["mode"] == "Official" for e in views.official_events(self.d)))
+        self.assertNotIn(demo.CAREER, [s["series"] for s in views.series_list(self.d)])
+
     def test_iracing_category_names(self):
         self.assertEqual(categorize("DirtOval", "Dirt Street Stock"), "Dirt Oval")
         self.assertEqual(categorize("DirtRoad", "Pro 2 Lite"), "Dirt Road")

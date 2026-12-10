@@ -38,6 +38,7 @@ change anything in the sim. Your data stays on your PC.
 |---|---|
 | Live | The timing screen while you drive, plus every lap of the current session |
 | Dashboard | Ratings for each category, practice totals, charts, recent sessions |
+| Career Mode | iRacing's single-player Career Mode: totals, results per championship, and every race weekend against the AI (kept out of your official stats, since they don't change your ratings) |
 | Career | Career totals (starts, wins, podiums, top 5s, poles, DNFs), stats per category, iRating over time and milestones |
 | Test Drives | Test drive and time attack laps: a box for each car, a column for each session |
 | Official Races | Each race event in its own box: practice, qualifying and race laps, with your result |

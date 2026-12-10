@@ -42,7 +42,20 @@ def categorize(weekend_category, car):
     return "Sports Car"
 
 
-def session_label(raw_type, event_type, official):
+def race_mode(wi, drivers, my_idx):
+    """"Official", "Career" (iRacing's single-player career mode), "AI" (other races against AI) or None."""
+    if str(wi.get("Official", 0)) == "1":
+        return "Official"
+    text = " ".join(str(v) for k, v in wi.items() if isinstance(v, (str, int))).lower()
+    if "career" in text or "career" in str(wi.get("WeekendOptions") or "").lower():
+        return "Career"
+    if any(d.get("CarIsAI") and d.get("CarIdx") != my_idx for d in drivers or []):
+        return "AI"
+    return None
+
+
+def session_label(raw_type, event_type, official=False, mode=None):
+    mode = mode or ("Official" if official else None)
     r, e = (raw_type or "").lower(), (event_type or "").lower()
     if "test" in r or "test" in e:
         return "Test Drive"
@@ -58,7 +71,7 @@ def session_label(raw_type, event_type, official):
         base = "Practice"
     else:
         base = (raw_type or "Session").title()
-    return f"Official {base}" if official else base
+    return f"{mode} {base}" if mode else base
 
 
 class Recorder:
@@ -196,8 +209,9 @@ class Recorder:
     def _open(self, key, t, info, me):
         wi = info["WeekendInfo"]
         cur = self._current_session_info(t, info)
-        official = str(wi.get("Official", 0)) == "1"
-        typ = session_label(cur.get("SessionType"), wi.get("EventType"), official)
+        mode = race_mode(wi, info["DriverInfo"].get("Drivers"), me.get("CarIdx"))
+        typ = session_label(cur.get("SessionType"), wi.get("EventType"), mode=mode)
+        rated = mode == "Official"     # only official races change your iRating and Safety Rating
         car = me.get("CarScreenName") or "Unknown car"
         track, track_short = self._track_names(wi)
         category = categorize(wi.get("Category"), car)
@@ -224,13 +238,16 @@ class Recorder:
         self.key = key
         record = db.best_valid_lap(self.conn, car, track, exclude_session=sid)
         self.session = dict(id=sid, type=typ, car=car, car_short=me.get("CarScreenNameShort"), track=track,
-                            category=category, ir=ir, lic=lic, sr=sr, series=series, is_race=(typ == "Official Race"),
+                            category=category, ir=ir, lic=lic, sr=sr, series=series, is_race=typ.endswith(" Race") and mode is not None, rated=rated,
                             lap_no=0, result_logged=False, record=record, record_before=record, best=None)
         rating = f" | {lic} {sr:.2f}, iRating {ir}" if lic and sr is not None and ir else ""
         self.log(f"Session started: {typ} | {car} @ {track} [{category}]{rating}")
         if self.session["is_race"]:
-            db.upsert_race(self.conn, sid, series=series, ir_before=ir, lic=lic, sr_before=sr, ir_status="Estimated")
-            if series_id and series_id not in config.SERIES_NAMES:
+            if rated:
+                db.upsert_race(self.conn, sid, series=series, ir_before=ir, lic=lic, sr_before=sr, ir_status="Estimated")
+            else:
+                db.upsert_race(self.conn, sid, series=series)
+            if rated and series_id and series_id not in config.SERIES_NAMES:
                 self.log(f"  Series number {series_id}: add its name to SERIES_NAMES in tracker/config.py")
         self._reset_lap()
         self.last_pct = None
@@ -245,7 +262,8 @@ class Recorder:
         field = [d for d in di["Drivers"] if not d.get("CarIsPaceCar") and not d.get("IsSpectator")
                  and d.get("CarClassID") == my_class and d.get("UserID", 0) != -1]
         by_idx = {d["CarIdx"]: d for d in field}
-        fields = dict(sof=strength_of_field([d.get("IRating") for d in field]), field_size=len(field))
+        fields = dict(sof=strength_of_field([d.get("IRating") for d in field]) if self.session["rated"] else None,
+                      field_size=len(field))
         self.session["field"] = [(d["CarIdx"], d.get("IRating") or 1350) for d in field]
         self.session["my_idx"] = my_idx
 
@@ -269,7 +287,7 @@ class Recorder:
                 ratings = [d.get("IRating") or 1350 for d in starters]
                 positions = [order[d["CarIdx"]] for d in starters]
                 me_i = next(i for i, d in enumerate(starters) if d["CarIdx"] == my_idx)
-                if self.session["ir"]:
+                if self.session["ir"] and self.session["rated"]:
                     fields["ir_after"] = self.session["ir"] + estimate_irating_change(ratings, positions, me_i)
                 timed = [r for r in results if (r.get("FastestTime") or 0) > 0]
                 if timed:
@@ -283,8 +301,9 @@ class Recorder:
                     self.session["result_logged"] = True
                     grid = fields.get("qualified")
                     change = (fields.get("ir_after") or 0) - (self.session["ir"] or 0)
-                    self.log(f"Race finished P{fields['finished']}" + (f" (started P{grid})" if grid else "") +
-                             f" | SoF {fields['sof']} | estimated iRating {change:+d}")
+                    extra = f" | SoF {fields['sof']} | estimated iRating {change:+d}" if self.session["rated"] else ""
+                    self.log(f"{self.session['type']} finished P{fields['finished']}" +
+                             (f" (started P{grid})" if grid else "") + extra)
         db.upsert_race(self.conn, self.session["id"], **fields)
         return True
 
@@ -308,7 +327,7 @@ class Recorder:
             pos = len(s.get("field") or []) or None
             self.log("Race not finished (left, disconnected or disqualified before the flag): recorded as DNF")
         field, me = s.get("field") or [], s.get("my_idx")
-        if s["ir"] and pos and me is not None and any(idx == me for idx, _ in field):
+        if s["ir"] and s["rated"] and pos and me is not None and any(idx == me for idx, _ in field):
             ratings = [ir for _, ir in field]
             me_i = next(i for i, (idx, _) in enumerate(field) if idx == me)
             # only your own position matters to the formula; give everyone else the remaining places
